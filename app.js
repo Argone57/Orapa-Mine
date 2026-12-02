@@ -1539,30 +1539,50 @@ async function openMyStreetGridHistory(){
   $('#accountHistoryStreetReverse').onclick=()=>{list.reverse=!list.reverse;$('#accountHistoryStreetReverse').textContent=list.reverse?'↑':'↓';render();};
   try{await loadPage();render();}catch(error){$('#gridDataContent').innerHTML=`<div class="account-error" style="display:block">${escapeHtml(error.message)}</div>`;}
 }
+const streetDailyPieceTypesCache=new Map();
+async function loadStreetDailyPieceTypes(dates){
+  const missing=[...new Set(dates)].filter(date=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&date>=DAILY_STREET_FIRST_DATE&&date<=parisDateKey()&&!streetDailyPieceTypesCache.has(date));
+  if(!missing.length)return;
+  try{
+    const rows=await supabaseRpc('orapa_daily_street_piece_types',{p_dates:missing});
+    if(Array.isArray(rows))rows.forEach(row=>{const date=String(row.daily_date).slice(0,10);if(missing.includes(date)&&Array.isArray(row.piece_types)&&row.piece_types.length)streetDailyPieceTypesCache.set(date,row.piece_types);});
+  }catch(error){console.warn('Compositions Street indisponibles, utilisation du générateur local.',error);}
+  // Les dates sans résultat n'ont pas encore de composition enregistrée.
+  for(const date of missing){
+    if(streetDailyPieceTypesCache.has(date))continue;
+    await new Promise(resolve=>setTimeout(resolve,0));
+    const types=window.OrapaStreetPrototype?.dailyPieceTypesForDate(date);
+    if(types?.length)streetDailyPieceTypesCache.set(date,types);
+  }
+}
+function streetDailyPiecesHtml(date,size=18){
+  return window.OrapaStreetPrototype?.dailyPieceTypesHtml(streetDailyPieceTypesCache.get(date)||[],size)||'';
+}
 async function openMyDailyHistory(kind='classic'){
   if(!currentPlayerAccount)return;
   kind=kind==='street'?'street':kind==='remix'?'remix':'classic';
   openGridDataShell('📅 Historique des défis',`<div class="daily-kind-tabs"><button id="accountDailyClassic" class="ghost${kind==='classic'?' active':''}">Classique</button><button id="accountDailyRemix" class="ghost${kind==='remix'?' active':''}">Remix</button><button id="accountDailyStreet" class="ghost${kind==='street'?' active':''}">Street</button></div><p>Défis du jour ${kind==='street'?'Street':kind==='remix'?'remix':'classiques'} joués avec ce compte, chargés par 10.</p>`,true);
   $('#accountDailyClassic').onclick=()=>openMyDailyHistory('classic');$('#accountDailyRemix').onclick=()=>openMyDailyHistory('remix');$('#accountDailyStreet').onclick=()=>openMyDailyHistory('street');
+  const activeTab=$(`#accountDaily${kind==='street'?'Street':kind==='remix'?'Remix':'Classic'}`);
   const dailyState={rows:[],hasMore:true};
-  const loadPage=async()=>{const page=await supabaseRpc(kind==='street'?'orapa_my_daily_street_history':kind==='remix'?'orapa_my_daily_remix_history':'orapa_my_daily_history',{p_session_token:currentPlayerAccount.session_token,p_limit:11,p_offset:dailyState.rows.length});const pageRows=Array.isArray(page)?page:[];dailyState.rows.push(...pageRows.slice(0,10));dailyState.hasMore=pageRows.length>10;};
+  const loadPage=async()=>{const page=await supabaseRpc(kind==='street'?'orapa_my_daily_street_history':kind==='remix'?'orapa_my_daily_remix_history':'orapa_my_daily_history',{p_session_token:currentPlayerAccount.session_token,p_limit:11,p_offset:dailyState.rows.length});const pageRows=Array.isArray(page)?page:[];const visible=pageRows.slice(0,10);if(kind==='street')await loadStreetDailyPieceTypes(visible.map(row=>String(row.daily_date).slice(0,10)));dailyState.rows.push(...visible);dailyState.hasMore=pageRows.length>10;};
   try{
-    await loadPage();
+    await loadPage();if(!activeTab.isConnected)return;
     const renderDaily=()=>{
       const rows=dailyState.rows;
       const rowsHtml=rows.map((row,i)=>{
         const key=`daily-${kind}-history:${row.id}`,expanded=expandedScores.has(key),dateKey=String(row.daily_date).slice(0,10);
         const layout=kind==='street'?null:kind==='remix'?generateDailyLabLayout(dailyRemixReference(dateKey)):generateDailyLayout(dateKey);
-        const pieces=kind==='street'?'🏠':kind==='remix'?remixPieceTypesHtml(Array.isArray(row.piece_types)&&row.piece_types.length?row.piece_types:(layout?.types||[]),16):(layout?gemFlagsEmojiLine(layout.flags.gray,layout.flags.onyx,layout.flags.sapphire):'');
+        const pieces=kind==='street'?streetDailyPiecesHtml(dateKey,16):kind==='remix'?remixPieceTypesHtml(Array.isArray(row.piece_types)&&row.piece_types.length?row.piece_types:(layout?.types||[]),16):(layout?gemFlagsEmojiLine(layout.flags.gray,layout.flags.onyx,layout.flags.sapphire):'');
         const outcome=row.abandoned?'Tentative abandonnée · ':'';
         const extra=kind==='street'?{isDaily:true,dailyDate:dateKey,dailyKind:'street'}:kind==='remix'?{isDaily:true,dailyDate:dateKey,dailyKind:'remix',includeGray:!!layout?.types?.includes('gray'),includeOnyx:!!layout?.types?.includes('onyx'),includeSapphire:!!layout?.types?.includes('sapphire'),includeBlackHole:!!layout?.types?.includes('spaceBlackHole'),includeWormhole:!!layout?.types?.includes('spaceWormhole')}:{isDaily:true,dailyDate:dateKey,dailyKind:'classic',includeGray:!!layout?.flags?.gray,includeOnyx:!!layout?.flags?.onyx,includeSapphire:!!layout?.flags?.sapphire};
         const myludoAttribute=row.abandoned?'':myludoHistoryEntryAttribute(row,kind==='street'?'street':kind==='remix'?'dailyLab':'classic',extra);
-        return `<div class="ranking-row account-daily-row${expanded?' expanded':''}" data-daily-index="${i}"><div class="ranking-row-top"><span class="account-result-position"><span class="solo-result-mark ${row.success?'win':'fail'}">${row.success?'✓':'✕'}</span><b>#${row.rank}</b></span><span class="ranking-date">${shortFrenchDate(dateKey)}</span><span class="ranking-gems">${pieces}</span><span class="ranking-points">${row.cost} pts</span></div>${expanded?`<div class="ranking-row-detail">${outcome}${row.ray_count} 🔦 + ${row.coord_count} 📍 · ${formatDuration(row.time_ms)}</div><div class="controls ranking-compact-actions daily-history-actions"${myludoAttribute}><button class="daily-history-summary ghost" data-daily-index="${i}">📋 Résumé</button></div>`:''}</div>`;
+        return `<div class="ranking-row account-daily-row${kind==='street'?' street-daily-row':''}${kind!=='classic'?' has-daily-piece-list':''}${expanded?' expanded':''}" data-daily-index="${i}"><div class="ranking-row-top"><span class="account-result-position"><span class="solo-result-mark ${row.success?'win':'fail'}">${row.success?'✓':'✕'}</span><b>#${row.rank}</b></span><span class="ranking-date">${shortFrenchDate(dateKey)}</span><span class="ranking-gems">${pieces}</span><span class="ranking-points">${row.cost} pts</span></div>${expanded?`<div class="ranking-row-detail">${outcome}${row.ray_count} 🔦 + ${row.coord_count} 📍 · ${formatDuration(row.time_ms)}</div><div class="controls ranking-compact-actions daily-history-actions"${myludoAttribute}><button class="daily-history-summary ghost" data-daily-index="${i}">📋 Résumé</button></div>`:''}</div>`;
       }).join('');
       $('#gridDataContent').innerHTML=(rowsHtml||`<div class="history-empty">Aucun défi du jour ${kind==='street'?'Street':kind==='remix'?'remix':'classique'} joué avec ce compte.</div>`)+(dailyState.hasMore?'<button id="dailyHistoryLoadMore" class="ghost solo-load-more">Afficher les résultats suivants</button>':'');
       $('#gridDataContent').querySelectorAll('.account-daily-row').forEach(el=>el.onclick=ev=>{if(ev.target.closest('button'))return;const row=rows[Number(el.dataset.dailyIndex)],key=`daily-${kind}-history:${row.id}`;expandedScores.has(key)?expandedScores.delete(key):expandedScores.add(key);renderDaily();});
       $('#gridDataContent').querySelectorAll('.daily-history-summary').forEach(btn=>btn.onclick=()=>{const row=rows[Number(btn.dataset.dailyIndex)];navigator.clipboard?.writeText(formatShareText({name:currentPlayerAccount.display_name,cost:row.cost,rayCount:row.ray_count,coordCount:row.coord_count,timeMs:row.time_ms,dailyDate:String(row.daily_date).slice(0,10),dailyKind:kind,isDaily:true,date:new Date(row.played_at).getTime(),success:row.success})).then(()=>showToast('Résumé copié !'));});
-      const more=$('#dailyHistoryLoadMore');if(more)more.onclick=async()=>{more.disabled=true;more.textContent='Chargement…';try{await loadPage();renderDaily();}catch(error){showErrorToast(`Chargement impossible : ${error.message}`);more.disabled=false;more.textContent='Afficher les résultats suivants';}};
+      const more=$('#dailyHistoryLoadMore');if(more)more.onclick=async()=>{more.disabled=true;more.textContent='Chargement…';try{await loadPage();if(activeTab.isConnected)renderDaily();}catch(error){showErrorToast(`Chargement impossible : ${error.message}`);more.disabled=false;more.textContent='Afficher les résultats suivants';}};
     };renderDaily();
   }catch(error){$('#gridDataContent').innerHTML=`<div class="account-error" style="display:block">${escapeHtml(error.message)}</div>`;}
 }
@@ -6745,15 +6765,17 @@ async function renderGlobalRanking(dateKey, force=false){
   try{
     const rows = dailyRankingKind==='street'?await fetchGlobalDailyStreetScores(dateKey):dailyRankingKind==='remix'?await fetchGlobalDailyRemixScores(dateKey,force):await fetchGlobalDailyScores(dateKey, force);
     if(el.dataset.renderToken!==token || rankingView!=='global') return;
+    if(dailyRankingKind==='street')await loadStreetDailyPieceTypes([dateKey]);
+    if(el.dataset.renderToken!==token || rankingView!=='global')return;
     const myAccountId = currentPlayerAccount?.id;
     const layout = dailyRankingKind==='street'?null:dailyRankingKind==='remix'?generateDailyLabLayout(dailyRemixReference(dateKey)):generateDailyLayout(dateKey);
-    const gems = dailyRankingKind==='street'?'':dailyRankingKind==='remix'?remixPieceTypesHtml(layout?.types||[],17):(layout ? gemFlagsEmojiLine(layout.flags.gray, layout.flags.onyx, layout.flags.sapphire) : '');
+    const gems = dailyRankingKind==='street'?streetDailyPiecesHtml(dateKey,17):dailyRankingKind==='remix'?remixPieceTypesHtml(layout?.types||[],17):(layout ? gemFlagsEmojiLine(layout.flags.gray, layout.flags.onyx, layout.flags.sapphire) : '');
     if(rows.length===0){
-      el.innerHTML = `${gems?`<div class="global-ranking-summary daily-ranking-summary ${dailyRankingKind==='remix'?'remix-summary':'classic-summary'}"><span>${dailyRankingKind==='remix'?'Pièces du jour':'Configuration du jour'}</span><span class="summary-gems">${gems}</span></div>`:''}<div class="history-empty">Aucun score global enregistré pour ce défi.</div>`;
+      el.innerHTML = `${gems?`<div class="global-ranking-summary daily-ranking-summary ${dailyRankingKind==='classic'?'classic-summary':dailyRankingKind==='street'?'street-summary':'remix-summary'}"><span>${dailyRankingKind==='classic'?'Configuration du jour':'Pièces du jour'}</span><span class="summary-gems">${gems}</span></div>`:''}<div class="history-empty">Aucun score global enregistré pour ce défi.</div>`;
       return;
     }
     const wins = rows.filter(r=>r.success).length;
-    el.innerHTML = `<div class="global-ranking-summary daily-ranking-summary ${dailyRankingKind==='remix'?'remix-summary':'classic-summary'}"><span class="summary-stat" title="Participants"><b>${rows.length}</b> 👥</span><span class="summary-separator">·</span><span class="summary-stat"><b>${wins}</b> réussite${wins>1?'s':''}</span><span class="summary-gems">${gems}</span></div>` + rows.map((raw,i)=>{
+    el.innerHTML = `<div class="global-ranking-summary daily-ranking-summary ${dailyRankingKind==='classic'?'classic-summary':dailyRankingKind==='street'?'street-summary':'remix-summary'}"><span class="summary-stat" title="Participants"><b>${rows.length}</b> 👥</span><span class="summary-separator">·</span><span class="summary-stat"><b>${wins}</b> réussite${wins>1?'s':''}</span><span class="summary-gems">${gems}</span></div>` + rows.map((raw,i)=>{
       const e=globalEntryToLocal(raw,dailyRankingKind);
       const mine=!!myAccountId&&String(e.accountId)===String(myAccountId);
       const failTag=e.success ? '' : '<span class="ranking-fail">Échec</span>';

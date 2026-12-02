@@ -1008,6 +1008,12 @@
     const body=geo.definition.renderBody===false?'':`<polygon points="${pointsAttr(geo.poly)}" fill="${COLORS[geo.definition.color]}"/>`;
     return `<svg viewBox="${minX} ${minY} ${width} ${height}" aria-hidden="true">${body}${wallPolygons.map(poly=>`<polygon points="${pointsAttr(poly)}" fill="${COLORS[geo.definition.color]}"/>`).join('')}</svg>`;
   }
+  function dailyPieceTypesHtml(types,size=18){
+    const icons=(Array.isArray(types)?types:[]).filter(id=>[...STREET_PIECES,...PIECES].some(definition=>definition.id===id)).map(id=>
+      piecePreview({id,anchor:null,rotation:0,flipped:false}).replace('<svg ',`<svg class="mix-icon" width="${size}" height="${size}" `)
+    );
+    return icons.length?`<span class="remix-piece-list street-daily-piece-list">${icons.join('')}</span>`:'';
+  }
   function createPieceGhost(piece){
     const geo=pieceGeometry({...piece,anchor:{x:0,y:0}}),wallPolygons=visualWallPolygonsFor(geo),ghost=svgEl('svg',{width:1,height:1,class:'street-drag-ghost','aria-hidden':'true'});
     if(geo.definition.renderBody!==false)ghost.appendChild(svgEl('polygon',{points:pointsAttr(geo.poly),fill:COLORS[geo.definition.color]}));
@@ -2028,6 +2034,6 @@
     const payload={schemaVersion:1,source:'orapa-mine',gameId:101482,gameVariant:'street',isDaily:!!state.isDailyStreet,dedupeReference:state.isDailyStreet?`daily:street:${state.dailyDate}`:state.gridId,solo:true,online:true,win:state.result==='win',playerName:preferences.player_mode==='custom'?preferences.custom_player_name:'',resultPlayerName:currentPlayerAccount?.display_name||'',score:preferences.fill_score?(state.traces.length+state.coords.length*3):null,date:state.dailyDate||new Date().toISOString().slice(0,10),durationMinutes:Math.max(1,Math.round((state.finalTimeMs??elapsedMs())/60000)),location:preferences.location_mode==='custom'?preferences.custom_location:'Orapa-Mine',excludeFromStatistics:!!preferences.exclude_from_statistics,autoSubmit:!!preferences.auto_submit,duplicateDetection:preferences.duplicate_detection!==false,comment:streetSummary(),options:{}};
     document.dispatchEvent(new CustomEvent('orapa:myludo-result',{detail:JSON.stringify(payload)}));
   });
-  window.OrapaStreetPrototype={open:openCreation,openCreation,openSolo,openDaily,reviewDaily,canReviewDaily,flushStreetPendingActions,resume:attempt=>openSolo(attempt.reference,attempt),close,startTutorial:startStreetTutorial,decode:decodeStreetGrid,encode:encodeStreetGrid,setWavePreference:value=>applyWavePreference(value),openRanking:openStreetRanking,openResult:openStreetResultModal,openGlobalHistory:openStreetGlobalHistory,openCatalog:openStreetCatalog,openMyHistory:openMyStreetHistory,openMyShared:openMySharedStreet,previewResult,sharedPreviewSvg,debug:{BOARD,LANES,PIECES,STREET_PIECES,axialTransform,applyPieceMirror,pieceGeometry,visualWallsFor,visualWallPolygonsFor,snapPieceAnchor,coordinateForTriangle,traceRay,validatePieces,generateStreetDailyLayout,polygonsConflict,geometryUsesForbiddenStreetZone,directlyReachablePieceIds,streetWaveSignature}};
+  window.OrapaStreetPrototype={open:openCreation,openCreation,openSolo,openDaily,reviewDaily,canReviewDaily,flushStreetPendingActions,resume:attempt=>openSolo(attempt.reference,attempt),close,startTutorial:startStreetTutorial,decode:decodeStreetGrid,encode:encodeStreetGrid,setWavePreference:value=>applyWavePreference(value),openRanking:openStreetRanking,openResult:openStreetResultModal,openGlobalHistory:openStreetGlobalHistory,openCatalog:openStreetCatalog,openMyHistory:openMyStreetHistory,openMyShared:openMySharedStreet,previewResult,sharedPreviewSvg,dailyPieceTypesHtml,dailyPieceTypesForDate:date=>generateStreetDailyLayout(date)?.pieces.map(piece=>piece.id)||[],debug:{BOARD,LANES,PIECES,STREET_PIECES,axialTransform,applyPieceMirror,pieceGeometry,visualWallsFor,visualWallPolygonsFor,snapPieceAnchor,coordinateForTriangle,traceRay,validatePieces,generateStreetDailyLayout,polygonsConflict,geometryUsesForbiddenStreetZone,directlyReachablePieceIds,streetWaveSignature}};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
 })();
