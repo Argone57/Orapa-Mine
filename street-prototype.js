@@ -331,6 +331,7 @@
     return reachable;
   }
   function streetRules(profile=state.profile,centralZone=state.centralZone){
+    if(state.isDailyStreet)return {v2:true,centralZone:centralZone!==false,daily:true};
     const config=STREET_V2_PROFILES[profile];
     if(!config)return {v2:false,centralZone:false};
     return {v2:true,centralZone:config.centralZone===null?centralZone!==false:config.centralZone};
@@ -340,6 +341,7 @@
     const strictStreet=!!rules.v2;
     const placed=pieces.filter(piece=>piece.anchor);
     const geometries=new Map(placed.map(piece=>[piece.id,pieceGeometry(piece)]));
+    const sidePairs=[];
     placed.forEach(piece=>{
       const geo=geometries.get(piece.id);
       if(geo.poly.some(p=>!pointInPolygon(p,BOARD.polygon,true))||geo.walls.some(w=>w.some(p=>!pointInPolygon(p,BOARD.polygon,true))))issues.set(piece.id,'La pièce doit rester entièrement dans la grille.');
@@ -347,16 +349,19 @@
     });
     for(let i=0;i<placed.length;i++)for(let j=i+1;j<placed.length;j++){
       const pa=placed[i],pb=placed[j],a=geometries.get(pa.id),b=geometries.get(pb.id);
-      const conflict=polygonsConflict(a.poly,b.poly);
-      const touching=strictStreet&&geometriesTouch(a,b);
-      if(conflict||touching){const message=strictStreet?'Les pièces ne peuvent pas se toucher, même par une pointe.':(conflict==='side'?'Deux pièces ne peuvent pas partager un côté.':'Deux pièces ne peuvent pas se chevaucher.');issues.set(pa.id,message);issues.set(pb.id,message);}
+      let conflict=polygonsConflict(a.poly,b.poly);
+      if(rules.daily&&BOARD.triangles.some(triangle=>{const center=triangleCenter(triangle);return pointInPolygon(center,a.poly,false)&&pointInPolygon(center,b.poly,false);}))conflict='overlap';
+      if(rules.daily&&conflict==='side')sidePairs.push([pa,pb]);
+      const touching=strictStreet&&!rules.daily&&geometriesTouch(a,b);
+      if((conflict&&(!rules.daily||conflict!=='side'))||touching){const message=strictStreet&&!rules.daily?'Les pièces ne peuvent pas se toucher, même par une pointe.':(conflict==='side'?'Deux pièces ne peuvent pas partager un côté.':'Deux pièces ne peuvent pas se chevaucher.');issues.set(pa.id,message);issues.set(pb.id,message);}
       for(const wall of a.walls){
-        if(b.poly.some((p,k)=>collinearOverlap(wall[0],wall[1],p,b.poly[(k+1)%b.poly.length])||segmentIntersection(wall[0],wall[1],p,b.poly[(k+1)%b.poly.length],false))||pointInPolygon(midpoint(wall[0],wall[1]),b.poly,false)){issues.set(pa.id,'Un mur traverse ou longe une autre pièce.');issues.set(pb.id,'Un mur traverse ou longe une autre pièce.');}
+        if(b.poly.some((p,k)=>(!rules.daily&&collinearOverlap(wall[0],wall[1],p,b.poly[(k+1)%b.poly.length]))||segmentIntersection(wall[0],wall[1],p,b.poly[(k+1)%b.poly.length],false))||pointInPolygon(midpoint(wall[0],wall[1]),b.poly,false)){issues.set(pa.id,'Un mur traverse ou longe une autre pièce.');issues.set(pb.id,'Un mur traverse ou longe une autre pièce.');}
       }
       for(const wall of b.walls){
-        if(a.poly.some((p,k)=>collinearOverlap(wall[0],wall[1],p,a.poly[(k+1)%a.poly.length])||segmentIntersection(wall[0],wall[1],p,a.poly[(k+1)%a.poly.length],false))||pointInPolygon(midpoint(wall[0],wall[1]),a.poly,false)){issues.set(pa.id,'Un mur traverse ou longe une autre pièce.');issues.set(pb.id,'Un mur traverse ou longe une autre pièce.');}
+        if(a.poly.some((p,k)=>(!rules.daily&&collinearOverlap(wall[0],wall[1],p,a.poly[(k+1)%a.poly.length]))||segmentIntersection(wall[0],wall[1],p,a.poly[(k+1)%a.poly.length],false))||pointInPolygon(midpoint(wall[0],wall[1]),a.poly,false)){issues.set(pa.id,'Un mur traverse ou longe une autre pièce.');issues.set(pb.id,'Un mur traverse ou longe une autre pièce.');}
       }
     }
+    if(rules.daily&&sidePairs.length>2)sidePairs.flat().forEach(piece=>issues.set(piece.id,'Deux contacts par un côté au maximum.'));
     if(checkReachability){
       const reachable=directlyReachablePieceIds(placed,geometries);
       placed.forEach(piece=>{if(!reachable.has(piece.id)&&!issues.has(piece.id))issues.set(piece.id,'Chaque pièce doit pouvoir être atteinte par au moins une onde sans rebond.');});
@@ -505,6 +510,24 @@
   let wavePreference='auto';
   let streetAttempt=null;
   let streetSync=Promise.resolve();
+  let streetPendingActions=[];
+  const streetOutboxKey=attemptId=>`orapaStreetPendingV1:${currentPlayerAccount?.id||''}:${attemptId}`;
+  function persistStreetPendingActions(attemptId){
+    if(!attemptId)return;
+    try{
+      const actions=streetPendingActions.filter(action=>action.p_attempt_id===attemptId).map(({p_session_token,...action})=>action);
+      if(actions.length)localStorage.setItem(streetOutboxKey(attemptId),JSON.stringify(actions));
+      else localStorage.removeItem(streetOutboxKey(attemptId));
+    }catch(error){console.warn('Sauvegarde locale des coups Street impossible :',error);showErrorToast('Les coups non synchronisés ne peuvent pas être conservés dans ce navigateur.');}
+  }
+  function loadStreetPendingActions(attempt){
+    streetPendingActions=[];
+    if(!attempt?.attempt_id)return;
+    try{
+      const saved=JSON.parse(localStorage.getItem(streetOutboxKey(attempt.attempt_id))||'[]');
+      if(Array.isArray(saved))streetPendingActions=saved.filter(action=>action?.p_attempt_id===attempt.attempt_id&&action.p_action_id).map(action=>({...action,p_session_token:currentPlayerAccount.session_token}));
+    }catch(error){console.warn('Lecture des coups Street en attente impossible :',error);}
+  }
   let selectedWaveEdge=null;
   let directionChoicesHideTimer=null;
   let streetPieceSurvey={active:false,triangles:new Set(),wallStart:null,walls:[]};
@@ -615,7 +638,7 @@
     const key=String(triangle.id);
     state.draftCells=state.draftCells&&typeof state.draftCells==='object'?state.draftCells:{};
     if(state.draftCells[key])delete state.draftCells[key];else state.draftCells[key]=true;
-    render();
+    render();saveDailyStreetProgress();
     return true;
   }
   function streetTutorialExpectedWave(){
@@ -729,6 +752,55 @@
     }
     return false;
   }
+  // Générateur isolé pour le futur défi : aucun état de partie n'est modifié.
+  // La graine versionnée préserve les grilles une fois le mode mis en service.
+  function generateStreetDailyLayout(dateKey){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(dateKey))return null;
+    const rng=mulberry32(seedFromString(`STREET-DAILY-V1-${dateKey}`));
+    const shuffle=items=>{const out=[...items];for(let i=out.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[out[i],out[j]]=[out[j],out[i]];}return out;};
+    const targetCount=5+Math.floor(rng()*4),centralZone=rng()<.5,contacts=Math.floor(rng()*3),shared=contacts===2&&rng()<.5;
+    const definitions=streetAllowedDefinitions('free');
+    const vertices=[...BOARD.vertices.values()].map(screenPoint);
+    const valid=(pieces,final=false)=>{
+      const geometries=pieces.map(pieceGeometry);let sides=0;const pairs=[];
+      for(let i=0;i<pieces.length;i++){
+        const geo=geometries[i];
+        if(geo.poly.some(point=>!pointInPolygon(point,BOARD.polygon,true))||geo.walls.some(wall=>wall.some(point=>!pointInPolygon(point,BOARD.polygon,true)))||(centralZone&&geometryUsesForbiddenStreetZone(geo)))return false;
+        for(let j=0;j<i;j++){
+          // polygonsConflict peut signaler un côté partagé avant de détecter
+          // un chevauchement ailleurs sur des formes concaves.
+          if(BOARD.triangles.some(triangle=>{const center=triangleCenter(triangle);return pointInPolygon(center,geo.poly,false)&&pointInPolygon(center,geometries[j].poly,false);}))return false;
+          const conflict=polygonsConflict(geo.poly,geometries[j].poly);
+          if(conflict==='overlap')return false;
+          if(conflict==='side'){sides++;pairs.push([i,j]);}
+          for(const [a,b] of [[geo,geometries[j]],[geometries[j],geo]])for(const wall of a.walls){
+            if(b.poly.some((point,k)=>segmentIntersection(wall[0],wall[1],point,b.poly[(k+1)%b.poly.length],false))||pointInPolygon(midpoint(wall[0],wall[1]),b.poly,false))return false;
+          }
+        }
+      }
+      if(sides>contacts)return false;
+      if(!final)return true;
+      if(sides!==contacts)return false;
+      if(contacts===2&&(new Set(pairs.flat()).size===3)!==shared)return false;
+      return directlyReachablePieceIds(pieces,new Map(pieces.map((piece,index)=>[piece.id,geometries[index]]))).size===pieces.length;
+    };
+    for(let attempt=0;attempt<400;attempt++){
+      const pool=shuffle(definitions),chosen=[],colors={};
+      for(const definition of pool){if((colors[definition.color]||0)>=2)continue;chosen.push(definition);colors[definition.color]=(colors[definition.color]||0)+1;if(chosen.length===targetCount)break;}
+      const placed=[];let failed=false;
+      for(const definition of chosen){let accepted=null;
+        for(let trial=0;trial<500;trial++){
+          const point=vertices[Math.floor(rng()*vertices.length)],canMirror=STREET_PIECES.some(item=>item.id===definition.id)?STREET_V2_MIRROR_IDS.has(definition.id):!MIRROR_DISABLED.has(definition.id);
+          const piece={id:definition.id,anchor:{...point},rotation:Math.floor(rng()*6),flipped:canMirror&&rng()<.5};
+          piece.anchor=snapPieceAnchor(piece,point);
+          if(valid([...placed,piece])){accepted=piece;break;}
+        }
+        if(!accepted){failed=true;break;}placed.push(accepted);
+      }
+      if(!failed&&valid(placed,true))return {version:1,date:dateKey,centralZone,contacts,pieces:placed};
+    }
+    return null;
+  }
   const STREET_VERTICES=[...BOARD.vertices.values()].map(screenPoint);
   function encodeStreetV1Grid(pieces){
     if(pieces.length!==PIECES.length||validatePieces(pieces,true,{v2:false,centralZone:false}).size)return null;
@@ -830,19 +902,51 @@
     if(exact)return true;
     return streetWaveSignature(state.pieces)===streetWaveSignature(state.secretPieces);
   }
-  function streetProgress(){return {pieces:state.pieces,traces:state.traces.map(trace=>({entryIndex:trace.entry.index,entryDirectionIndex:trace.entryDirectionIndex,exitIndex:trace.exit?.index??null,exitDirectionIndex:trace.exitDirectionIndex,points:trace.points,colors:trace.colors,color:trace.color,bounced:trace.bounced,loop:trace.loop,time:trace.time})),coords:state.coords,draftCells:state.draftCells,attempts:state.attempts,startedAt:state.startedAt};}
+  function streetProgress(){return {pieces:state.pieces,traces:state.traces.map(trace=>({entryIndex:trace.entry.index,entryDirectionIndex:trace.entryDirectionIndex,exitIndex:trace.exit?.index??null,exitDirectionIndex:trace.exitDirectionIndex,points:trace.points,colors:trace.colors,color:trace.color,bounced:trace.bounced,loop:trace.loop,time:trace.time})),coords:state.coords,draftCells:state.draftCells,attempts:state.attempts,startedAt:state.startedAt,pendingDailyResult:state.isDailyStreet?state.pendingDailyResult:null,dailyProposalId:state.isDailyStreet?state.dailyProposalId:null};}
+  function dailyStreetSnapshotKey(date){return `orapaDailyStreetResultV1:${currentPlayerAccount?.id||''}:${date}`;}
+  function saveDailyStreetSnapshot(){try{localStorage.setItem(dailyStreetSnapshotKey(state.dailyDate),JSON.stringify(state));}catch(_error){}}
+  function canReviewDaily(date){try{return !!localStorage.getItem(dailyStreetSnapshotKey(date));}catch(_error){return false;}}
+  function reviewDaily(date){
+    let saved;try{saved=JSON.parse(localStorage.getItem(dailyStreetSnapshotKey(date))||'null');}catch(_error){return false;}
+    if(!saved?.isDailyStreet||!saved.over||saved.dailyDate!==date)return false;
+    state=saved;streetAttempt=null;clearDirectionChoicesTimer();selectedWaveEdge=null;
+    closeSoloChoiceModal();byId('streetPrototype').querySelector('.subtitle').textContent=`Défi du jour Street · ${date.split('-').reverse().join('/')}`;
+    byId('streetPrototype').querySelector('h1').textContent='🏠 Orapa Street v2';byId('streetPrototype').hidden=false;document.body.classList.add('street-open');document.body.classList.remove('home-view');toggleHistory(false);render();ensureStreetModal();byId('streetResultActions').dataset.orapaMyludoResult='true';document.dispatchEvent(new Event('orapa:myludo-buttons-refresh'));return true;
+  }
   function restoreStreetProgress(progress){
     if(!progress||typeof progress!=='object')return;
     if(Array.isArray(progress.pieces)&&progress.pieces.length===state.pieces.length)state.pieces=progress.pieces;
-    state.coords=Array.isArray(progress.coords)?progress.coords:[];state.draftCells=progress.draftCells&&typeof progress.draftCells==='object'?progress.draftCells:{};state.attempts=Math.max(0,Number(progress.attempts)||0);state.startedAt=Number(progress.startedAt)||Date.now();
+    state.coords=Array.isArray(progress.coords)?progress.coords:[];state.draftCells=progress.draftCells&&typeof progress.draftCells==='object'?progress.draftCells:{};state.attempts=Math.max(0,Number(progress.attempts)||0);state.startedAt=Number(progress.startedAt)||null;
+    if(state.isDailyStreet){state.pendingDailyResult=typeof progress.pendingDailyResult==='boolean'?progress.pendingDailyResult:null;state.dailyProposalId=progress.dailyProposalId||null;}
     state.traces=(Array.isArray(progress.traces)?progress.traces:[]).map(item=>({...item,entry:BOARD.boundary[item.entryIndex],exit:item.exitIndex==null?null:BOARD.boundary[item.exitIndex]})).filter(item=>item.entry);
   }
   function recordStreetAction(kind){
     if(state.mode!=='solo'||state.over||!streetAttempt?.attempt_id||!currentPlayerAccount?.session_token)return;
     if(!state.startedAt)state.startedAt=Date.now();
-    const payload={p_session_token:currentPlayerAccount.session_token,p_attempt_id:streetAttempt.attempt_id,p_action_id:crypto.randomUUID(),p_action_kind:kind,p_progress:streetProgress()};
-    streetSync=streetSync.then(async()=>{const result=await supabaseRpc('orapa_record_active_attempt_action',payload);if(result?.attempt)streetAttempt=result.attempt;}).catch(error=>{console.warn('Synchronisation Street différée :',error);showErrorToast('Le coup est conservé à l’écran, mais sa synchronisation a échoué.');});
+    const payload={p_session_token:currentPlayerAccount.session_token,p_attempt_id:streetAttempt.attempt_id,p_action_id:state.isDailyStreet&&kind==='proposal'?state.dailyProposalId:crypto.randomUUID(),p_action_kind:kind,p_progress:JSON.parse(JSON.stringify(streetProgress()))};
+    if(!streetPendingActions.some(action=>action.p_action_id===payload.p_action_id))streetPendingActions.push(payload);
+    persistStreetPendingActions(payload.p_attempt_id);
+    streetSync=streetSync.then(async()=>{
+      while(streetPendingActions.length){const action=streetPendingActions[0],result=await supabaseRpc('orapa_record_active_attempt_action',action);if(!result?.accepted)throw new Error(result?.reason||'action refusée');if(result.attempt&&streetAttempt?.attempt_id===action.p_attempt_id)streetAttempt=result.attempt;streetPendingActions.shift();persistStreetPendingActions(action.p_attempt_id);}
+    }).catch(error=>{console.warn('Synchronisation Street différée :',error);showErrorToast('Le coup est conservé à l’écran, mais sa synchronisation a échoué.');});
     return streetSync;
+  }
+  async function flushStreetPendingActions(attempt=null){
+    const task=streetSync.then(async()=>{
+      if(attempt?.attempt_id&&streetAttempt?.attempt_id!==attempt.attempt_id)loadStreetPendingActions(attempt);
+      while(streetPendingActions.length){
+        const action=streetPendingActions[0],result=await supabaseRpc('orapa_record_active_attempt_action',action);
+        if(!result?.accepted)throw new Error(result?.reason||'action refusée');
+        if(result.attempt&&streetAttempt?.attempt_id===action.p_attempt_id)streetAttempt=result.attempt;streetPendingActions.shift();persistStreetPendingActions(action.p_attempt_id);
+      }
+    });
+    streetSync=task.catch(()=>{});
+    return task;
+  }
+  function saveDailyStreetProgress(){
+    if(!state.isDailyStreet||state.over||!streetAttempt?.attempt_id||typeof state.pendingDailyResult==='boolean')return;
+    const payload={p_session_token:currentPlayerAccount.session_token,p_attempt_id:streetAttempt.attempt_id,p_progress:streetProgress()};
+    streetSync=streetSync.then(async()=>{const result=await supabaseRpc('orapa_save_daily_street_progress',payload);if(!result?.accepted)throw new Error(result?.reason||'progression refusée');if(result.attempt)streetAttempt=result.attempt;}).catch(error=>{console.warn('Sauvegarde Street différée :',error);showErrorToast('Sauvegarde du placement impossible : vérifie la connexion.');});
   }
   function pointsAttr(points){return points.map(p=>`${p.x},${p.y}`).join(' ');}
   function clipPolygonToHalfPlane(points,center,normal){
@@ -915,6 +1019,7 @@
     element.addEventListener('touchmove',event=>event.preventDefault(),{passive:false});
     element.addEventListener('pointerdown',event=>{
       if((state.started&&!streetPlayerMode())||state.over)return;
+      if(state.isDailyStreet&&typeof state.pendingDailyResult==='boolean'){showErrorToast('Ta proposition est enregistrée. Réessaie de finaliser le résultat.');return;}
       if(streetPlayerMode()&&(state.tool==='hint'||state.tool==='draft'))return;
       if(streetTutorial.active&&streetTutorial.puzzle){
         const expected=streetTutorial.stage===6&&streetTutorial.phase===2?streetTutorialPlacementOrder[streetTutorial.draftIndex]:null;
@@ -937,7 +1042,7 @@
         longPressed=true;
         if(!applyPieceMirror(piece))return;
         if(navigator.vibrate)navigator.vibrate(15);
-        render();
+        render();saveDailyStreetProgress();
       },480);
       const positionGhost=(x,y)=>{ghostX=x;ghostY=y;if(ghostFrame)return;ghostFrame=requestAnimationFrame(()=>{ghostFrame=0;if(ghost?.isConnected)ghost.style.transform=`translate3d(${ghostX-ghostOffset.x}px,${ghostY-ghostOffset.y}px,0) scale(${ghostScale})`;});};
       const startDrag=()=>{
@@ -967,7 +1072,7 @@
           ghost?.remove();
           streetTutorialCheckPlacement(piece);
         }else if(!longPressed){piece.rotation=(piece.rotation+1)%6;if(piece.anchor&&piece.anchor.q===undefined)piece.anchor=snapPieceAnchor(piece,piece.anchor);}
-        render();
+        render();saveDailyStreetProgress();
       };
       const onCancel=cancelEvent=>{if(cancelEvent.pointerId!==pointerId)return;cleanup();ghost?.remove();};
       window.addEventListener('pointermove',onMove,{passive:false});window.addEventListener('pointerup',onUp,{passive:false});window.addEventListener('pointercancel',onCancel);
@@ -1028,7 +1133,7 @@
         if(streetPlayerMode()&&state.tool==='draft'){
           state.draftCells=state.draftCells&&typeof state.draftCells==='object'?state.draftCells:{};
           if(state.draftCells[key])delete state.draftCells[key];else state.draftCells[key]=true;
-          render();return;
+          render();saveDailyStreetProgress();return;
         }
         if(streetPlayerMode()&&state.tool!=='hint')return;
         if(state.coords.some(item=>item.triangle===triangle.id))return;
@@ -1362,18 +1467,20 @@
   }
   function streetSummary(success=state.result==='win'){
     const name=currentPlayerAccount?.display_name||'Anonyme',cost=state.traces.length+state.coords.length*3,date=new Date().toLocaleDateString('fr-FR');
+    if(state.isDailyStreet)return `Orapa Street · Défi du jour · ${state.dailyDate.split('-').reverse().join('/')}\n${name} - ${success?'🏅':'😞'} - ${cost} pts (${state.traces.length}🔦/${state.coords.length}📍)\nhttps://argone57.github.io/Orapa-Mine/`;
     return `${streetSummaryLabel()} · ${date}\n${name} - ${success?'🏅':'😞'} - ${cost} pts (${state.traces.length}🔦/${state.coords.length}📍) - ID: ${publicGridId(state.gridId)}\nhttps://argone57.github.io/Orapa-Mine/`;
   }
   function ensureStreetModal(){
     let backdrop=byId('streetResultModal');if(backdrop)return backdrop;
     backdrop=document.createElement('div');backdrop.id='streetResultModal';backdrop.className='modal-backdrop';
-    backdrop.innerHTML='<div class="modal"><button class="close-x" id="streetResultClose">×</button><h2 id="streetResultTitle"></h2><p id="streetResultMessage"></p><div class="ranking-row-detail" id="streetResultScore" style="margin-left:0;font-size:.85rem;"></div><div id="streetResultRank" style="margin-top:4px;color:var(--gold-bright);font-size:.83rem;"></div><div class="ranking-row-id" style="margin-left:0;margin-top:12px;">Grille : <b id="streetResultId"></b></div><div id="streetResultActions" class="controls victory-actions" data-orapa-myludo-result="false" style="justify-content:flex-end;margin-top:16px;"><button class="primary" id="streetResultRanking">🏆 Classement</button><button class="ghost" id="streetResultCopyId">📋 Copier ID</button><button class="ghost" id="streetResultCopy">📋 Copier résumé</button></div></div>';
+    backdrop.innerHTML='<div class="modal"><button class="close-x" id="streetResultClose">×</button><h2 id="streetResultTitle"></h2><p id="streetResultMessage"></p><div class="ranking-row-detail" id="streetResultScore" style="margin-left:0;font-size:.85rem;"></div><div id="streetResultRank" style="margin-top:4px;color:var(--gold-bright);font-size:.83rem;"></div><div class="ranking-row-id" style="margin-left:0;margin-top:12px;"><span id="streetResultIdLabel">Grille : </span><b id="streetResultId"></b></div><div id="streetResultActions" class="controls victory-actions" data-orapa-myludo-result="false" style="justify-content:flex-end;margin-top:16px;"><button class="primary" id="streetResultRanking">🏆 Classement</button><button class="ghost" id="streetResultCopyId">📋 Copier ID</button><button class="ghost" id="streetResultCopy">📋 Copier résumé</button><button class="ghost" id="streetResultSolo" style="display:none">🎮 Jouer en solo</button></div></div>';
     document.body.appendChild(backdrop);
     byId('streetResultClose').onclick=()=>backdrop.classList.remove('open');
     backdrop.addEventListener('click',event=>{if(event.target===backdrop)backdrop.classList.remove('open');});
     byId('streetResultCopyId').onclick=()=>{const id=publicGridId(state.gridId);navigator.clipboard?.writeText(id).then(()=>showToast('Identifiant copié : '+id));};
     byId('streetResultCopy').onclick=()=>navigator.clipboard?.writeText(streetSummary()).then(()=>showToast('Résumé copié !'));
-    byId('streetResultRanking').onclick=()=>{backdrop.classList.remove('open');openStreetRanking(state.gridId,false,true);};
+    byId('streetResultSolo').onclick=()=>{if(!state.isDailyStreet||!state.over)return;backdrop.classList.remove('open');close(true);void enterSolo();};
+    byId('streetResultRanking').onclick=()=>{backdrop.classList.remove('open');if(state.isDailyStreet)openDailyRankingView('street',state.dailyDate);else openStreetRanking(state.gridId,false,true);};
     return backdrop;
   }
   function openStreetResultModal(){
@@ -1382,12 +1489,18 @@
     const modal=ensureStreetModal();
     byId('streetResultTitle').textContent=success?'🏆 Victoire !':'💥 Défaite';
     const count=state.secretPieces.length;
-    byId('streetResultMessage').textContent=state.gridRanked===false
+    byId('streetResultMessage').textContent=state.isDailyStreet
+      ?(success?`Tu as retrouvé la disposition exacte des ${count} pièces !`:'La proposition est incorrecte : la grille secrète est révélée.')
+      :state.gridRanked===false
       ?`${success?`Tu as retrouvé la disposition exacte des ${count} pièces !`:'La seconde proposition est incorrecte : la grille secrète est révélée.'} Cette nouvelle partie n’est pas enregistrée car cette grille a déjà été jouée avec ce compte.`
       :(success?`Tu as retrouvé la disposition exacte des ${count} pièces !`:'La seconde proposition est incorrecte : la grille secrète est révélée.');
     byId('streetResultScore').textContent=`${cost} pts (${state.traces.length}🔦 + ${state.coords.length}📍) · ${formatDuration(time)}`;
-    byId('streetResultRank').textContent=state.rank?`Classé #${state.rank} dans « classement global de la grille »`:'';
-    byId('streetResultId').textContent=`Orapa Street · ${publicGridId(state.gridId)}`;
+    byId('streetResultRank').textContent=state.rank?`Classé #${state.rank} dans ${state.isDailyStreet?'le classement du défi':'« classement global de la grille »'}`:'';
+    byId('streetResultId').textContent=state.isDailyStreet?`Défi du jour Street · ${state.dailyDate.split('-').reverse().join('/')}`:`Orapa Street · ${publicGridId(state.gridId)}`;
+    byId('streetResultIdLabel').hidden=!!state.isDailyStreet;
+    byId('streetResultCopyId').style.display=state.isDailyStreet?'none':'';
+    byId('streetResultSolo').style.display=state.isDailyStreet?'':'none';
+    byId('streetResultRanking').style.display='';
     modal.classList.add('open');
   }
   async function openStreetRanking(gridId,returnToAccount=false,returnToResult=false){
@@ -1410,6 +1523,26 @@
   async function openMyStreetHistory(){return openMyStreetGridHistory();}
   async function openMySharedStreet(){try{const rows=await supabaseRpc('orapa_my_shared_street_grids',{p_session_token:currentPlayerAccount.session_token,p_limit:100,p_offset:0});openStreetRowsModal('🏠 Mes grilles Street partagées',rows||[],'Aucune grille Street partagée.');}catch(error){showErrorToast(error.message);}}
   async function finishStreetAttempt(success){
+    if(state.isDailyStreet){
+      const time=elapsedMs();
+      const finishUI=result=>{
+        if(activeAttempt?.attempt_id===streetAttempt?.attempt_id)activeAttempt=null;
+        streetAttempt=null;Object.assign(state,{over:true,result:result.success?'win':'lose',rank:Number(result.rank)||null,finalTimeMs:Number(result.time_ms??time)});globalAllStreetDailyScoresCache=null;saveDailyStreetSnapshot();
+        render();ensureStreetModal();byId('streetResultActions').dataset.orapaMyludoResult='true';document.dispatchEvent(new Event('orapa:myludo-buttons-refresh'));openStreetResultModal();
+      };
+      try{
+        await flushStreetPendingActions();
+        const result=await supabaseRpc('orapa_finish_daily_street',{p_session_token:currentPlayerAccount.session_token,p_attempt_id:streetAttempt?.attempt_id,p_success:success,p_time_ms:Math.min(86400000,time),p_abandoned:false});
+        if(!result?.accepted)throw new Error(result?.reason||'enregistrement refusé');
+        if(result.new_keys?.length){achievementCatalogCache=null;if(!result.hide_notifications)queueAchievementNotifications(result.new_keys);}
+        finishUI(result);
+      }catch(error){
+        try{const status=await supabaseRpc('orapa_daily_street_status',{p_session_token:currentPlayerAccount.session_token,p_daily_date:state.dailyDate});if(status?.score&&!status.score.abandoned){finishUI(status.score);return;}}catch(_error){}
+        showErrorToast(`Enregistrement du défi impossible : ${error.message}`);
+      }
+      return;
+    }
+    if(state.gridRanked!==false)try{await flushStreetPendingActions();}catch(error){showErrorToast('Synchronisation des coups impossible : '+error.message);return;}
     state.over=true;state.result=success?'win':'lose';
     const cost=state.traces.length+state.coords.length*3,time=elapsedMs();state.finalTimeMs=time;
     let submitted=null;
@@ -1430,13 +1563,17 @@
     if(state.mode!=='solo'||state.over||state.pieces.some(piece=>!piece.anchor)||validatePieces(state.pieces,true).size)return;
     if(state.gridRanked!==false)try{
         const current=await supabaseRpc('orapa_get_active_attempt',{p_session_token:currentPlayerAccount.session_token});
-        if(!current||current.game_kind!=='street'||current.reference!==state.gridId){showErrorToast('Cette tentative Street n’est plus active. Elle a peut-être été terminée sur un autre appareil.');return;}
+        if(!current||current.game_kind!==(state.isDailyStreet?'dailyStreet':'street')||current.reference!==(state.isDailyStreet?state.dailyDate:state.gridId)){showErrorToast('Cette tentative Street n’est plus active. Elle a peut-être été terminée sur un autre appareil.');return;}
         streetAttempt=current;
       }catch(error){showErrorToast('Impossible de vérifier la tentative avant la proposition.');return;}
+    if(state.isDailyStreet){
+      if(typeof state.pendingDailyResult!=='boolean'){state.pendingDailyResult=guessIsCorrect();state.dailyProposalId=crypto.randomUUID();}
+      await recordStreetAction('proposal');await finishStreetAttempt(state.pendingDailyResult);return;
+    }
     if(guessIsCorrect()){await recordStreetAction('proposal');await finishStreetAttempt(true);return;}
     state.attempts++;
     await recordStreetAction('proposal');
-    if(state.attempts>=2){await finishStreetAttempt(false);return;}
+    if(state.attempts>=(state.isDailyStreet?1:2)){await finishStreetAttempt(false);return;}
     render();setTimeout(openIncorrectSolutionModal,60);
   }
   async function loadStreetPreference(){
@@ -1452,16 +1589,17 @@
     renderPalette();renderBoard();renderHistory();
     const v2=!!streetProfileConfig(state.profile),v2Creation=state.mode==='gm'&&!state.started&&v2;
     const issues=validatePieces(state.pieces,true,streetRules()),placed=state.pieces.filter(p=>p.anchor).length;
-    const profileIssues=v2?streetProfileIssues(state.pieces,state.profile):[];
-    const complete=v2?(!issues.size&&!profileIssues.length):placed===PIECES.length&&!issues.size;
+    const profileIssues=v2&&!state.isDailyStreet?streetProfileIssues(state.pieces,state.profile):[];
+    const complete=state.isDailyStreet?placed===state.pieces.length&&!issues.size:(v2?(!issues.size&&!profileIssues.length):placed===PIECES.length&&!issues.size);
     const canStart=complete;
     const preStart=!state.started;
+    byId('streetReset').hidden=!!state.isDailyStreet;
     const showPalette=preStart||(streetPlayerMode()&&!state.over&&(!streetTutorial.active||streetTutorial.puzzle));
     byId('streetRandom').hidden=!preStart||state.mode!=='gm';
     byId('streetShare').hidden=!preStart||state.mode!=='gm';
     byId('streetStart').hidden=!preStart;
     const streetEnd=byId('streetEnd');
-    const showAttemptCounter=state.mode==='solo'&&state.started&&!state.over;
+    const showAttemptCounter=state.mode==='solo'&&state.started&&!state.over&&!state.isDailyStreet;
     streetEnd.hidden=preStart||state.over||streetTutorial.active;
     streetEnd.classList.toggle('primary',state.mode==='solo');
     streetEnd.classList.toggle('danger',state.mode==='gm');
@@ -1647,6 +1785,11 @@
     }catch(error){console.warn('Enregistrement du tutoriel Street impossible',error);showErrorToast('Enregistrement impossible : vérifie ta connexion puis réessaie.');}
   }
   function bind(){
+    installDraftDrag(byId('streetBoard'),{
+      enabled:right=>streetSoloShortcutActive()&&(right||state.tool==='draft'),
+      cellAt:element=>element.closest?.('.street-cell'),
+      toggle:cell=>{const triangle=BOARD.triangles.find(item=>String(item.id)===cell.dataset.cell);if(triangle)toggleStreetDraftCell(triangle);}
+    });
     const create=byId('createStreetMode');
     if(!create)return;
     byId('streetPrototype').querySelector('.mode-pill').addEventListener('click',()=>{
@@ -1801,8 +1944,29 @@
     byId('streetProfileStart').onclick=()=>{const profile=select.value,centralZone=profile==='free'?byId('streetSoloCentralZone').checked:true;modal.classList.remove('open');byId('soloChoiceModal')?.classList.remove('open');document.body.classList.remove('solo-menu-open');void openSolo(null,null,profile,centralZone);};
     modal.classList.add('open');
   }
+  async function openDaily(resumeAttempt=null){
+    if(!currentPlayerAccount?.session_token){openAccountModal();return false;}
+    const date=resumeAttempt?.reference||parisDateKey();
+    if(!resumeAttempt&&!await verifyStreetTutorialPrerequisite(true))return false;
+    if(!await ensureCurrentAppVersion(true,true))return false;
+    const layout=generateStreetDailyLayout(date);
+    if(!layout){showErrorToast('Impossible de générer le défi Street.');return false;}
+    const context={generator_version:'STREET1',piece_types:layout.pieces.map(piece=>piece.id),special_rules:{central_zone:layout.centralZone,side_contacts:layout.contacts}};
+    const start=resumeAttempt?{ok:true,resumed:true,attempt:resumeAttempt}:await prepareNewActiveAttempt({kind:'dailyStreet',reference:date,context},true);
+    if(!start?.ok){if(start?.resume&&start.attempt)await resumeServerAttempt(start.attempt);else if(start?.reason==='already_played')showToast('Ce défi a déjà été joué.');return false;}
+    streetTutorial={active:false,stage:0,puzzle:false,secretPieces:[],draftIndex:0};byId('streetTutorialCoach')?.remove();
+    await loadStreetPreference();await streetSync;streetAttempt=start.attempt;activeAttempt=start.attempt;loadStreetPendingActions(streetAttempt);
+    const definitions=layout.pieces.map(pieceDefinition);
+    state={mode:'solo',isDailyStreet:true,dailyDate:date,profile:'free',centralZone:layout.centralZone,pieceSet:'official',pieces:freshPieces(definitions),secretPieces:layout.pieces.map(piece=>({...piece,anchor:{...piece.anchor}})),selected:definitions[0]?.id,tool:'pieces',waveModeActive:false,previewWave:null,started:true,traces:[],coords:[],draftCells:{},gridId:null,gridAlias:null,gridRanked:true,attempts:0,over:false,result:null,showGuess:true,showSecret:true,startedAt:null,finalTimeMs:null,rank:null};
+    if(start.resumed)restoreStreetProgress(streetPendingActions.at(-1)?.p_progress||start.attempt?.progress);
+    if(streetPendingActions.length)void flushStreetPendingActions().catch(error=>showErrorToast('Synchronisation des coups impossible : '+error.message));
+    closeSoloChoiceModal();byId('streetPrototype').querySelector('.subtitle').textContent=`Défi du jour Street · ${date.split('-').reverse().join('/')}`;
+    byId('streetPrototype').querySelector('h1').textContent='🏠 Orapa Street v2';
+    byId('streetPrototype').hidden=false;document.body.classList.add('street-open');document.body.classList.remove('home-view');toggleHistory(false);render();return true;
+  }
   async function openSolo(gridId=null,resumeAttempt=null,profile=null,centralZone=true){
     if(!currentPlayerAccount?.session_token){closeSoloChoiceModal?.();openAccountModal();return false;}
+    await streetSync;
     if(!gridId&&!resumeAttempt&&!profile){if(typeof verifyStreetTutorialPrerequisite==='function'&&!await verifyStreetTutorialPrerequisite(true))return false;openStreetProfilePicker();return false;}
     streetTutorial={active:false,stage:0,puzzle:false,secretPieces:[],draftIndex:0};byId('streetTutorialCoach')?.remove();
     await loadStreetPreference();
@@ -1825,9 +1989,11 @@
     const start=resumeAttempt?{ok:true,attempt:resumeAttempt,resumed:true}:await prepareNewActiveAttempt(target,!alreadyPlayed);
     if(!start?.ok){if(start?.reason==='already_played')showErrorToast('Cette grille Street a déjà été jouée avec ce compte.');else if(start?.resume&&start.attempt)await resumeServerAttempt(start.attempt);return false;}
     streetAttempt=start.attempt;
+    loadStreetPendingActions(streetAttempt);
     const playerDefinitions=decoded.pieces.map(piece=>pieceDefinition(piece)).filter(Boolean);
     state={mode:'solo',pieceSet:decoded.version===2?'official':'prototype',profile:decoded.profile||null,centralZone:decoded.version===2?decoded.centralZone!==false:false,pieces:freshPieces(playerDefinitions),secretPieces:decoded.pieces.map(piece=>({...piece,anchor:{...piece.anchor}})),selected:playerDefinitions[0]?.id||'blueSmall',tool:'pieces',waveModeActive:false,previewWave:null,started:true,traces:[],coords:[],draftCells:{},gridId:decoded.id,gridAlias,gridRanked:!alreadyPlayed,gridUnrankedReason:alreadyPlayed?'already_played':null,attempts:0,over:false,result:null,showGuess:true,showSecret:true,startedAt:null,finalTimeMs:null,rank:null};
-    if(start.resumed)restoreStreetProgress(start.attempt?.progress);
+    if(start.resumed)restoreStreetProgress(streetPendingActions.at(-1)?.p_progress||start.attempt?.progress);
+    if(streetPendingActions.length)void flushStreetPendingActions().catch(error=>showErrorToast('Synchronisation des coups impossible : '+error.message));
     byId('soloChoiceModal')?.classList.remove('open');document.body.classList.remove('solo-menu-open');
     byId('streetPrototype').querySelector('.subtitle').textContent=decoded.version===2?`Orapa Street v2 · ${STREET_V2_PROFILES[decoded.profile]?.label||'Libre'}`:'Grille classique';
     byId('streetPrototype').querySelector('h1').textContent=decoded.version===2?'🏠 Orapa Street v2':'🏠 Orapa Street';
@@ -1856,12 +2022,12 @@
   }
 
   document.addEventListener('orapa:myludo-request',async()=>{
-    if(state.mode!=='solo'||!state.over)return;
+    if(!document.body.classList.contains('street-open')||state.mode!=='solo'||!state.over)return;
     let preferences={player_mode:'default',custom_player_name:'',fill_score:false,location_mode:'default',custom_location:'',exclude_from_statistics:false,auto_submit:false,duplicate_detection:true};
     try{preferences=await loadMyludoPreferences();}catch(_error){}
-    const payload={schemaVersion:1,source:'orapa-mine',gameId:101482,gameVariant:'street',isDaily:false,dedupeReference:state.gridId,solo:true,online:true,win:state.result==='win',playerName:preferences.player_mode==='custom'?preferences.custom_player_name:'',resultPlayerName:currentPlayerAccount?.display_name||'',score:preferences.fill_score?(state.traces.length+state.coords.length*3):null,date:new Date().toISOString().slice(0,10),durationMinutes:Math.max(1,Math.round(elapsedMs()/60000)),location:preferences.location_mode==='custom'?preferences.custom_location:'Orapa-Mine',excludeFromStatistics:!!preferences.exclude_from_statistics,autoSubmit:!!preferences.auto_submit,duplicateDetection:preferences.duplicate_detection!==false,comment:streetSummary(),options:{}};
+    const payload={schemaVersion:1,source:'orapa-mine',gameId:101482,gameVariant:'street',isDaily:!!state.isDailyStreet,dedupeReference:state.isDailyStreet?`daily:street:${state.dailyDate}`:state.gridId,solo:true,online:true,win:state.result==='win',playerName:preferences.player_mode==='custom'?preferences.custom_player_name:'',resultPlayerName:currentPlayerAccount?.display_name||'',score:preferences.fill_score?(state.traces.length+state.coords.length*3):null,date:state.dailyDate||new Date().toISOString().slice(0,10),durationMinutes:Math.max(1,Math.round((state.finalTimeMs??elapsedMs())/60000)),location:preferences.location_mode==='custom'?preferences.custom_location:'Orapa-Mine',excludeFromStatistics:!!preferences.exclude_from_statistics,autoSubmit:!!preferences.auto_submit,duplicateDetection:preferences.duplicate_detection!==false,comment:streetSummary(),options:{}};
     document.dispatchEvent(new CustomEvent('orapa:myludo-result',{detail:JSON.stringify(payload)}));
   });
-  window.OrapaStreetPrototype={open:openCreation,openCreation,openSolo,resume:attempt=>openSolo(attempt.reference,attempt),close,startTutorial:startStreetTutorial,decode:decodeStreetGrid,encode:encodeStreetGrid,setWavePreference:value=>applyWavePreference(value),openRanking:openStreetRanking,openResult:openStreetResultModal,openGlobalHistory:openStreetGlobalHistory,openCatalog:openStreetCatalog,openMyHistory:openMyStreetHistory,openMyShared:openMySharedStreet,previewResult,sharedPreviewSvg,debug:{BOARD,LANES,PIECES,axialTransform,applyPieceMirror,pieceGeometry,visualWallsFor,visualWallPolygonsFor,snapPieceAnchor,coordinateForTriangle,traceRay,validatePieces}};
+  window.OrapaStreetPrototype={open:openCreation,openCreation,openSolo,openDaily,reviewDaily,canReviewDaily,flushStreetPendingActions,resume:attempt=>openSolo(attempt.reference,attempt),close,startTutorial:startStreetTutorial,decode:decodeStreetGrid,encode:encodeStreetGrid,setWavePreference:value=>applyWavePreference(value),openRanking:openStreetRanking,openResult:openStreetResultModal,openGlobalHistory:openStreetGlobalHistory,openCatalog:openStreetCatalog,openMyHistory:openMyStreetHistory,openMyShared:openMySharedStreet,previewResult,sharedPreviewSvg,debug:{BOARD,LANES,PIECES,STREET_PIECES,axialTransform,applyPieceMirror,pieceGeometry,visualWallsFor,visualWallPolygonsFor,snapPieceAnchor,coordinateForTriangle,traceRay,validatePieces,generateStreetDailyLayout,polygonsConflict,geometryUsesForbiddenStreetZone,directlyReachablePieceIds,streetWaveSignature}};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
 })();

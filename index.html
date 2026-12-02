@@ -104,7 +104,7 @@ button:disabled{opacity:.35;cursor:not-allowed;}
 .label.used.beam-absorbed .label-value{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 .board{grid-row:2;grid-column:2;position:relative;background:#747d8c;border-radius:3px;box-shadow:inset 0 0 20px rgba(0,0,0,.35);touch-action:pan-x pan-y;}
 .board-bg-grid{position:absolute;inset:0;}
-.cellhit{position:absolute;}
+.cellhit{position:absolute;}.board.draft-drag-active{touch-action:none;}
 .cellhit.draft-empty{background:var(--bg);box-shadow:inset 0 0 0 1px rgba(230,194,122,.12);}
 .board.cell-tool-active .cellhit{cursor:crosshair;}
 .board.cell-tool-active .piece-poly.interactive{pointer-events:none;}
@@ -362,6 +362,7 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
 <style>.street-survey-tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:6px}.street-survey-tools input{grid-column:span 1;width:100%}.street-survey-tools .survey-status{grid-column:span 2;margin:0}.street-survey-tools button:nth-last-child(3),.street-survey-tools button:nth-last-child(2),.street-survey-tools button:last-child{grid-column:auto;justify-self:stretch}</style>
 <style>.placement-survey-tools[hidden],.placement-survey-svg[hidden],.placement-survey-walls[hidden],.placement-survey-points[hidden]{display:none!important}.placement-survey-tools{grid-template-columns:repeat(3,minmax(0,1fr))}.placement-survey-tools input{grid-column:span 1}.placement-survey-tools span{grid-column:span 2}.placement-survey-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}.placement-survey-actions button{min-width:0}.placement-survey-svg{z-index:6;pointer-events:none}.placement-survey-walls{position:absolute;inset:0;z-index:6;pointer-events:none}.placement-survey-walls .placement-survey-wall{position:absolute;height:4px;background:#ff9d4f;border-radius:999px;transform-origin:left center;filter:drop-shadow(0 0 1px #120e0a)}.placement-survey-points{position:absolute;inset:0;z-index:7;pointer-events:none}.placement-survey-points .placement-survey-vertex{position:absolute;width:10px;height:10px;padding:0;border:1px solid #1c140c;border-radius:50%;background:#ffdb83;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer}.placement-survey-points .placement-survey-vertex.selected{background:#ff765d;border-color:#fff0c4;box-shadow:0 0 0 1px #fff0c4}</style>
 <style>.street-piece-card.street-tutorial-target{background:rgba(255,215,102,.22)!important;box-shadow:inset 0 0 0 2px #ffe29a,0 0 12px rgba(255,215,102,.45);border-radius:8px}</style>
+<style>.daily-kind-tabs:has(#dailyRankingStreet),.daily-kind-tabs:has(#accountDailyStreet){grid-template-columns:repeat(3,minmax(0,1fr))}</style>
 </head>
 <body class="home-view app-loading">
 <div class="lab-banner" role="status">🧪 PRÉPRODUCTION — services en ligne actifs</div>
@@ -577,7 +578,7 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
     </div>
     <div id="rankingGlobalIntro" style="display:none;">
       <p></p>
-      <div class="daily-kind-tabs"><button id="dailyRankingClassic" class="ghost active">Classique</button><button id="dailyRankingRemix" class="ghost">Remix</button></div>
+      <div class="daily-kind-tabs"><button id="dailyRankingClassic" class="ghost active">Classique</button><button id="dailyRankingRemix" class="ghost">Remix</button><button id="dailyRankingStreet" class="ghost">Street</button></div>
       <p>Clique sur une ligne pour copier le résumé.</p>
     </div>
     <div id="rankingAchievementsIntro" style="display:none;"><p></p><div class="achievement-subtabs"><button id="achievementListTab" class="ghost active">Liste des succès</button><button id="achievementRankingTab" class="ghost">Classement</button></div><div id="rankingAchievementToolbar" class="achievement-external-toolbar" style="display:none;"></div></div>
@@ -787,9 +788,10 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
       <button id="soloChoiceSpace" class="ghost solo-choice-card"><span class="choice-icon">🚀</span><span class="choice-copy"><strong>Orapa Space · Aléatoire</strong><em>Explore l’espace avec ses planètes et mécanismes.</em></span></button>
       <button id="soloChoiceStreet" class="ghost solo-choice-card"><span class="choice-icon">🏠</span><span class="choice-copy"><strong>Orapa Street v2 · Aléatoire</strong><em>Une nouvelle forme de grille composée de triangles.</em></span></button>
     </div></section>
-    <section class="choice-zone"><h3 class="choice-zone-title">📅 Défis du jour</h3><div class="solo-choice-grid">
+    <section class="choice-zone"><h3 class="choice-zone-title">📅 Défis du jour</h3><div class="solo-choice-grid classics">
       <button id="soloChoiceDaily" class="ghost solo-choice-card solo-choice-daily"><span class="choice-icon">💎</span><span class="choice-copy"><strong>Défi du jour classique</strong><em>Gemmes et règles spéciales sur une grille quotidienne.</em><small>Une seule tentative aujourd’hui</small></span></button>
       <button id="soloChoiceDailyLab" class="ghost solo-choice-card solo-choice-daily"><span class="choice-icon">🧬</span><span class="choice-copy"><strong>Défi du jour remix</strong><em>Gemmes et astres réunis dans une grille quotidienne.</em><small>Une seule tentative aujourd’hui</small></span></button>
+      <button id="soloChoiceDailyStreet" class="ghost solo-choice-card solo-choice-daily"><span class="choice-icon">🏠</span><span class="choice-copy"><strong>Défi du jour Street</strong><em>Une grille triangulaire et ses règles spéciales.</em><small>Une seule tentative aujourd’hui</small></span></button>
     </div></section>
     <section class="choice-zone"><h3 class="choice-zone-title">✨ Spéciaux</h3><div class="solo-choice-grid">
       <div class="earth-sky-preview" hidden><button id="soloChoiceEarthSky" class="ghost solo-choice-card" style="width:100%"><span class="choice-icon">🌗</span><span class="choice-copy"><strong>Terre et Ciel · Aléatoire</strong><em>Explore la mine et l’espace sur une double grille.</em></span></button></div>
@@ -819,6 +821,8 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
     </div>
   </div>
 </div>
+
+<div class="modal-backdrop" id="dailyStreetRulesModal"><div class="modal"><button class="close-x" id="closeDailyStreetRules" aria-label="Fermer">×</button><h2>🏠 Défi du jour Street</h2><p id="dailyStreetRulesMessage">Une grille quotidienne de 5 à 8 pièces mêlant pièces Street v2 et prototypes.</p><div id="dailyStreetRulesDetails"><ul><li>Une même couleur apparaît au maximum deux fois.</li><li>La zone centrale peut être présente ou absente.</li><li>Les pièces peuvent se toucher par les pointes.</li><li>Les pièces peuvent partager un côté : il peut y avoir 0, 1 ou 2 contacts de ce type.</li></ul><p>Vous ne disposez que d’une seule proposition.</p></div><div class="controls" style="justify-content:flex-end;margin-top:16px"><button class="ghost" id="cancelDailyStreetRules">Annuler</button><button class="primary" id="startDailyStreet">Commencer</button></div></div></div>
 
 <div class="modal-backdrop" id="lostIntroModal">
   <div class="modal">
@@ -1019,10 +1023,11 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
       <button id="btnVictoryGridRanking" class="primary">🏆 Classement</button>
       <button id="btnVictoryCopyId" class="ghost">📋 Copier ID</button>
       <button id="btnVictoryCopySummary" class="ghost">📋 Copier résumé</button>
+      <button id="btnVictorySolo" class="ghost" style="display:none">🎮 Jouer en solo</button>
     </div>
   </div>
 </div>
 
-<script src="boot.js?v=20261125-0008"></script>
+<script src="boot.js?v=20261202-0008"></script>
 </body>
 </html>
