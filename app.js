@@ -427,6 +427,7 @@ async function abandonServerAttempt(attempt=activeAttempt){
   const result=attempt.game_kind==='dailyStreet'
     ?await supabaseRpc('orapa_finish_daily_street',{p_session_token:currentPlayerAccount.session_token,p_attempt_id:attempt.attempt_id,p_success:false,p_time_ms:0,p_abandoned:true})
     :await supabaseRpc(attempt.game_kind==='street'?'orapa_abandon_street_attempt':'orapa_abandon_active_attempt',{p_session_token:currentPlayerAccount.session_token,p_attempt_id:attempt.attempt_id});
+  if(result?.accepted&&attempt.game_kind==='dailyStreet')invalidateDailyStreetRanking(attempt.reference);
   if(result?.accepted&&attempt===activeAttempt)activeAttempt=null;
   return result?.accepted!==false;
 }
@@ -1253,7 +1254,7 @@ function showRenameAccount(){
       const d=await supabaseRpc('orapa_rename_profile',{p_session_token:currentPlayerAccount.session_token,p_pin:pin,p_new_name:name});
       savePlayerAccount({...currentPlayerAccount,display_name:d.display_name});
       try{await supabaseRpc('orapa_sync_profile_name',{p_session_token:currentPlayerAccount.session_token});if(DAILY_STREET_ENABLED)await supabaseRpc('orapa_sync_daily_street_name',{p_session_token:currentPlayerAccount.session_token});}catch(syncError){console.error('Synchronisation du pseudo impossible :',syncError);}
-      globalAllScoresCache=null;globalRankingCache={};showToast('Pseudo modifié');renderAccountHome();
+      globalAllScoresCache=null;globalRankingCache={};invalidateDailyStreetRanking();showToast('Pseudo modifié');renderAccountHome();
     }catch(e){accountError('#accountRenameError',e.message);}
   };
 }
@@ -1921,6 +1922,14 @@ async function requestGridIdentity(){ return requestScoreIdentity('Enregistrer c
 let globalRankingLoading = false;
 let globalRankingCache = {};
 let globalRemixRankingCache = {};
+const globalStreetRankingCache=new Map();
+const globalStreetRankingRequests=new Map();
+const globalStreetRankingRevisions=new Map();
+function invalidateDailyStreetRanking(dateKey=null){
+  if(dateKey){globalStreetRankingCache.delete(dateKey);globalStreetRankingRevisions.set(dateKey,Symbol());globalStreetRankingRequests.delete(dateKey);}
+  else{globalStreetRankingCache.clear();for(const key of globalStreetRankingRequests.keys())globalStreetRankingRevisions.set(key,Symbol());globalStreetRankingRequests.clear();}
+  globalAllStreetDailyScoresCache=null;
+}
 
 function loadGlobalScoreIds(){
   try{ return JSON.parse(localStorage.getItem(GLOBAL_SCORE_IDS_KEY) || '{}'); }
@@ -6746,27 +6755,37 @@ function globalEntryToLocal(e,kind=dailyRankingKind){
     date:new Date(e.created_at).getTime(), dailyDate:e.daily_date, dailyKind:kind, isDaily:true
   };
 }
-async function fetchGlobalDailyStreetScores(dateKey){
-  const rows=[];
-  for(let offset=0;;offset+=1000){
-    const query=new URLSearchParams({select:'id,daily_date,player_id,player_name,success,cost,ray_count,coord_count,time_ms,created_at,abandoned',daily_date:`eq.${dateKey}`,order:'success.desc,cost.asc,time_ms.asc,created_at.asc,id.asc'});
-    const response=await fetch(`${SUPABASE_URL}/rest/v1/daily_street_scores?${query}`,{headers:supabaseHeaders({Range:`${offset}-${offset+999}`})});
-    if(!response.ok)throw new Error(`HTTP ${response.status}`);
-    const page=await response.json();rows.push(...page);if(page.length<1000)break;
-  }
-  return rows;
+async function fetchGlobalDailyStreetScores(dateKey,force=false){
+  if(!force&&globalStreetRankingCache.has(dateKey))return globalStreetRankingCache.get(dateKey);
+  if(!force&&globalStreetRankingRequests.has(dateKey))return globalStreetRankingRequests.get(dateKey);
+  const revision=Symbol();globalStreetRankingRevisions.set(dateKey,revision);
+  const request=(async()=>{
+    const rows=[];
+    for(let offset=0;;offset+=1000){
+      const query=new URLSearchParams({select:'id,daily_date,player_id,player_name,success,cost,ray_count,coord_count,time_ms,created_at,abandoned',daily_date:`eq.${dateKey}`,order:'success.desc,cost.asc,time_ms.asc,created_at.asc,id.asc'});
+      const response=await fetch(`${SUPABASE_URL}/rest/v1/daily_street_scores?${query}`,{headers:supabaseHeaders({Range:`${offset}-${offset+999}`})});
+      if(!response.ok)throw new Error(`HTTP ${response.status}`);
+      const page=await response.json();rows.push(...page);if(page.length<1000)break;
+    }
+    if(globalStreetRankingRevisions.get(dateKey)===revision)globalStreetRankingCache.set(dateKey,rows);
+    return rows;
+  })();
+  globalStreetRankingRequests.set(dateKey,request);
+  try{return await request;}finally{if(globalStreetRankingRequests.get(dateKey)===request)globalStreetRankingRequests.delete(dateKey);}
 }
 async function renderGlobalRanking(dateKey, force=false){
   const el = $('#rankingList');
-  const token = `${dateKey}:${Date.now()}`;
+  const token = `${dateKey}:${crypto.randomUUID()}`;
   el.dataset.renderToken = token;
   globalRankingLoading = true;
-  el.innerHTML = '<div class="history-empty">🌍 Chargement du classement global…</div>';
+  const kind=dailyRankingKind;
+  if(kind!=='street'||force||!globalStreetRankingCache.has(dateKey)||!streetDailyPieceTypesCache.has(dateKey))el.innerHTML = '<div class="history-empty">🌍 Chargement du classement global…</div>';
   try{
-    const rows = dailyRankingKind==='street'?await fetchGlobalDailyStreetScores(dateKey):dailyRankingKind==='remix'?await fetchGlobalDailyRemixScores(dateKey,force):await fetchGlobalDailyScores(dateKey, force);
-    if(el.dataset.renderToken!==token || rankingView!=='global') return;
-    if(dailyRankingKind==='street')await loadStreetDailyPieceTypes([dateKey]);
-    if(el.dataset.renderToken!==token || rankingView!=='global')return;
+    const [rows]=await Promise.all([
+      kind==='street'?fetchGlobalDailyStreetScores(dateKey,force):kind==='remix'?fetchGlobalDailyRemixScores(dateKey,force):fetchGlobalDailyScores(dateKey,force),
+      kind==='street'?loadStreetDailyPieceTypes([dateKey]):Promise.resolve()
+    ]);
+    if(el.dataset.renderToken!==token || rankingView!=='global'||dailyRankingKind!==kind)return;
     const myAccountId = currentPlayerAccount?.id;
     const layout = dailyRankingKind==='street'?null:dailyRankingKind==='remix'?generateDailyLabLayout(dailyRemixReference(dateKey)):generateDailyLayout(dateKey);
     const gems = dailyRankingKind==='street'?streetDailyPiecesHtml(dateKey,17):dailyRankingKind==='remix'?remixPieceTypesHtml(layout?.types||[],17):(layout ? gemFlagsEmojiLine(layout.flags.gray, layout.flags.onyx, layout.flags.sapphire) : '');
@@ -6899,7 +6918,7 @@ async function renderGlobalStatsView(force=false){
   try{
     if(globalStatsMode==='daily'){
       const dateKey=dateSelect.value || parisDateKey();
-      const rows=dailyRankingKind==='street'?await fetchGlobalDailyStreetScores(dateKey):dailyRankingKind==='remix'?await fetchGlobalDailyRemixScores(dateKey,force):await fetchGlobalDailyScores(dateKey,force);
+      const rows=dailyRankingKind==='street'?await fetchGlobalDailyStreetScores(dateKey,force):dailyRankingKind==='remix'?await fetchGlobalDailyRemixScores(dateKey,force):await fetchGlobalDailyScores(dateKey,force);
       if(!modal.classList.contains('open')) return;
       globalStatsRows=rows;
       content.innerHTML=`<div class="stats-daily-heading"><h3>Défi du jour ${dailyRankingKind==='street'?'Street':dailyRankingKind==='remix'?'remix':'classique'} du ${formatStatsDate(dateKey)}</h3><div class="stats-daily-nav"><button id="globalStatsDatePrevious" class="ranking-date-step" type="button" aria-label="Jour précédent">&lt;</button><button id="globalStatsDateNext" class="ranking-date-step" type="button" aria-label="Jour suivant"${dateKey>=parisDateKey()?' disabled':''}>&gt;</button><label class="ranking-date-picker-wrap stats-date-picker-wrap" aria-label="Choisir une autre date"><span aria-hidden="true">&#128197;</span><input id="globalStatsDatePicker" class="ranking-date-picker" type="date" value="${dateKey}" max="${parisDateKey()}"></label></div></div>${rows.length ? statsSummaryCards(rows)+statsDetails(rows)+statsPlayerButtons(rows,true) : '<div class="history-empty">Aucune participation pour cette date.</div>'}`;
