@@ -1394,6 +1394,10 @@
       if(streetTutorial.active&&streetTutorialWaveMatches(edge,directionIndex))streetTutorialAfterWave(edgeIndex,directionIndex);
       return;
     }
+    if(streetSoloShortcutActive()&&streetPermanentWaveEnabled()){
+      state.previewWave={edgeIndex,directionIndex};
+      if(usedTrace){render();showStreetTraceFeedback(usedTrace,edgeIndex,directionIndex);return;}
+    }
     if(usedTrace){showStreetTraceFeedback(usedTrace,edgeIndex,directionIndex);return;}
     launchWave(edgeIndex,directionIndex);
   }

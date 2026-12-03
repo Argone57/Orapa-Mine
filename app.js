@@ -635,6 +635,7 @@ const DAILY_REMIX_FINAL_SNAPSHOTS_KEY = `${LOCAL_STORAGE_PREFIX}DailyRemixFinalS
 // indépendant du compte : chaque navigateur garde sa propre dernière visite.
 const UPDATES_READ_KEY = `${LOCAL_STORAGE_PREFIX}UpdatesReadV2`;
 const GAME_UPDATES = [
+  {id:'permatest-20261204',date:'04/12/2026',title:'Ajout d\'une option pour Street permettant d\'afficher l\'onde de test à chaque clic, y compris lors du lancement d’une onde réelle (désactivée par défaut).'},
   {id:'Defi-streetv2-20261202',date:'02/12/2026',title:'Le défi du jour Street arrive le 03/12/2026.'},
   {id:'Masquage-20261202',date:'02/12/2026',title:'Petit ajout pour le mode Masquer les cases, vous pouvez "glisser" pour masquer plusieurs cases.'},
   {id:'streetv2-20261125',date:'25/11/2026',title:'Orapa Street v2 vient d\'arriver !\nLes règles officielles (avec une exception) ainsi que les nouvelles pièces remplacent les anciennes.\n\nBientôt, un nouveau défi ;)'},
@@ -834,6 +835,8 @@ const PLAYER_ACCOUNT_KEY = `${LOCAL_STORAGE_PREFIX}PlayerAccountV1`;
 const PLAYER_TRUST_KEY = `${LOCAL_STORAGE_PREFIX}PlayerTrustV1`;
 const FIREFOX_PERFORMANCE_KEY = `${LOCAL_STORAGE_PREFIX}FirefoxPerformanceV1`;
 const LEGACY_FIREFOX_ANDROID_PERFORMANCE_KEY = `${LOCAL_STORAGE_PREFIX}FirefoxAndroidPerformanceV1`;
+const STREET_PERMANENT_WAVE_KEY = `${LOCAL_STORAGE_PREFIX}StreetPermanentWaveV1`;
+function streetPermanentWaveEnabled(){try{return localStorage.getItem(STREET_PERMANENT_WAVE_KEY)==='1';}catch(_error){return false;}}
 let currentPlayerAccount = loadPlayerAccount();
 let scoreIdentityResolver = null;
 const DEFAULT_MYLUDO_PREFERENCES=Object.freeze({
@@ -1150,7 +1153,7 @@ async function renderAccountHome(){
   content.innerHTML=`<div class="account-card account-profile-row"><strong>👤 ${escapeHtml(currentPlayerAccount.display_name)}</strong><span class="account-status connected">● Connecté</span></div>
     <button class="ghost account-stats-button" id="accountStatsBtn">📊 Statistiques</button>
     <label class="account-trust"><input type="checkbox" id="accountTrustDevice" ${isTrustedDevice()?'checked':''}><span><b>Enregistrer mes scores sans redemander le code sur cet appareil</b></span></label>
-    <div class="achievement-preferences"><label class="account-palette-size"><span><b>Taille des pièces à placer</b></span><select id="accountPaletteScale" class="ranking-select"><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 %</option></select></label><label class="account-palette-size"><span><b>Commandes des ondes Orapa Street</b></span><select id="accountStreetWaveControls" class="ranking-select"><option value="auto">Auto</option><option value="arrows">Flèches</option><option value="choices">Cases</option></select></label><label class="account-trust"><input type="checkbox" id="accountFirstWaveHelp"><span><b>Afficher la bulle d’aide et la pulsation dès la première utilisation d’une onde</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementNotifications"><span><b>Ne pas afficher les notifications des succès</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementRankings"><span><b>Ne pas afficher mon pseudo dans les classements des succès</b></span></label></div>
+    <div class="achievement-preferences"><label class="account-palette-size"><span><b>Taille des pièces à placer</b></span><select id="accountPaletteScale" class="ranking-select"><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 %</option></select></label><label class="account-palette-size"><span><b>Commandes des ondes Orapa Street</b></span><select id="accountStreetWaveControls" class="ranking-select"><option value="auto">Auto</option><option value="arrows">Flèches</option><option value="choices">Cases</option></select></label><label class="account-palette-size"><span><b>Onde de test permanente</b></span><select id="accountStreetPermanentWave" class="ranking-select"><option value="0">Désactivée</option><option value="1">Activée</option></select></label><label class="account-trust"><input type="checkbox" id="accountFirstWaveHelp"><span><b>Afficher la bulle d’aide et la pulsation dès la première utilisation d’une onde</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementNotifications"><span><b>Ne pas afficher les notifications des succès</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementRankings"><span><b>Ne pas afficher mon pseudo dans les classements des succès</b></span></label></div>
     ${isFirefox()?`<div class="achievement-preferences"><label class="account-trust"><input type="checkbox" id="accountFirefoxPerformance" ${firefoxPerformanceEnabled()?'checked':''}><span><b>Mode performances Firefox</b><small>Réduit certains effets visuels et opérations d’affichage afin d’améliorer la fluidité sur Firefox.</small></span></label></div>`:''}
     <div class="account-actions">
       <button class="ghost" id="accountAchievementsBtn">🏆 Mes succès</button>
@@ -1163,6 +1166,9 @@ async function renderAccountHome(){
       <button class="danger account-logout-button" id="accountLogoutBtn">🚪 Se déconnecter</button>
     </div>`;
   $('#accountTrustDevice').onchange=e=>setTrustedDevice(e.target.checked);
+  const permanentWave=$('#accountStreetPermanentWave');
+  permanentWave.value=streetPermanentWaveEnabled()?'1':'0';
+  permanentWave.onchange=()=>{try{localStorage.setItem(STREET_PERMANENT_WAVE_KEY,permanentWave.value);showToast('Préférence enregistrée sur ce navigateur');}catch(_error){permanentWave.value=streetPermanentWaveEnabled()?'1':'0';showErrorToast('Impossible d’enregistrer la préférence sur ce navigateur.');}};
   const firefoxPerformance=$('#accountFirefoxPerformance');
   if(firefoxPerformance)firefoxPerformance.onchange=e=>{setFirefoxPerformanceMode(e.target.checked);showToast(e.target.checked?'Mode performances activé':'Mode performances désactivé');};
   $('#accountStatsBtn').onclick=openAccountStatistics;
