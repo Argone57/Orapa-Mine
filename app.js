@@ -249,6 +249,20 @@ function updatePlacementSurveyTools(){
 }
 let paletteScale = 1;
 let showFirstWaveHelp = false;
+let palettePosition = 'top';
+let palettePositionRevision = 0;
+function applyPalettePosition(value){
+  palettePositionRevision++;
+  palettePosition=value==='bottom'?'bottom':'top';
+  const move=(ids,anchor)=>{
+    const target=document.getElementById(anchor);if(!target?.parentNode)return;
+    for(const id of ids){const element=document.getElementById(id);if(element&&element.parentNode===target.parentNode)target.parentNode.insertBefore(element,target);}
+  };
+  // En création Terre et Ciel les deux réserves restent distinctes et leurs
+  // familles inchangées ; seule la première est déplacée après le plateau.
+  move(['paletteTitle','palette'],palettePosition==='bottom'?'earthSkyBottomPaletteTitle':'boardSectionTitle');
+  move(['streetPaletteTitle','streetPalette','streetSurveyTools'],palettePosition==='bottom'?'streetHistoryDisclosure':'streetBoardSectionTitle');
+}
 function normalizePaletteScale(value){
   const raw=Number(value);
   const scale=raw>1?raw/100:raw;
@@ -635,6 +649,7 @@ const DAILY_REMIX_FINAL_SNAPSHOTS_KEY = `${LOCAL_STORAGE_PREFIX}DailyRemixFinalS
 // indépendant du compte : chaque navigateur garde sa propre dernière visite.
 const UPDATES_READ_KEY = `${LOCAL_STORAGE_PREFIX}UpdatesReadV2`;
 const GAME_UPDATES = [
+  {id:'inversion-20261204',date:'04/12/2026',title:'Ajout d\'une option pour inverser la zone des pièces à placer avec la grille.'},
   {id:'permatest-20261204',date:'04/12/2026',title:'Ajout d\'une option pour Street permettant d\'afficher l\'onde de test à chaque clic, y compris lors du lancement d’une onde réelle (désactivée par défaut).'},
   {id:'Defi-streetv2-20261202',date:'02/12/2026',title:'Le défi du jour Street arrive le 03/12/2026.'},
   {id:'Masquage-20261202',date:'02/12/2026',title:'Petit ajout pour le mode Masquer les cases, vous pouvez "glisser" pour masquer plusieurs cases.'},
@@ -892,7 +907,9 @@ function loadPlayerAccount(){
   try{ return JSON.parse(localStorage.getItem(PLAYER_ACCOUNT_KEY)||'null'); }catch(e){ return null; }
 }
 function savePlayerAccount(account){
+  const previousAccountId=currentPlayerAccount?.id;
   currentPlayerAccount=account||null;
+  if(previousAccountId!==currentPlayerAccount?.id)applyPalettePosition('top');
   myludoPreferencesCache=null;
   if(!currentPlayerAccount)showFirstWaveHelp=false;
   invalidateGlobalSoloScores();
@@ -1153,7 +1170,7 @@ async function renderAccountHome(){
   content.innerHTML=`<div class="account-card account-profile-row"><strong>👤 ${escapeHtml(currentPlayerAccount.display_name)}</strong><span class="account-status connected">● Connecté</span></div>
     <button class="ghost account-stats-button" id="accountStatsBtn">📊 Statistiques</button>
     <label class="account-trust"><input type="checkbox" id="accountTrustDevice" ${isTrustedDevice()?'checked':''}><span><b>Enregistrer mes scores sans redemander le code sur cet appareil</b></span></label>
-    <div class="achievement-preferences"><label class="account-palette-size"><span><b>Taille des pièces à placer</b></span><select id="accountPaletteScale" class="ranking-select"><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 %</option></select></label><label class="account-palette-size"><span><b>Commandes des ondes Orapa Street</b></span><select id="accountStreetWaveControls" class="ranking-select"><option value="auto">Auto</option><option value="arrows">Flèches</option><option value="choices">Cases</option></select></label><label class="account-palette-size"><span><b>Onde de test permanente</b></span><select id="accountStreetPermanentWave" class="ranking-select"><option value="0">Désactivée</option><option value="1">Activée</option></select></label><label class="account-trust"><input type="checkbox" id="accountFirstWaveHelp"><span><b>Afficher la bulle d’aide et la pulsation dès la première utilisation d’une onde</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementNotifications"><span><b>Ne pas afficher les notifications des succès</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementRankings"><span><b>Ne pas afficher mon pseudo dans les classements des succès</b></span></label></div>
+    <div class="achievement-preferences"><label class="account-palette-size"><span><b>Taille des pièces à placer</b></span><select id="accountPaletteScale" class="ranking-select"><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 %</option></select></label><label class="account-palette-size"><span><b>Zone des pièces à placer</b></span><select id="accountPalettePosition" class="ranking-select"><option value="top">En haut</option><option value="bottom">En bas</option></select></label><label class="account-palette-size"><span><b>Commandes des ondes Orapa Street</b></span><select id="accountStreetWaveControls" class="ranking-select"><option value="auto">Auto</option><option value="arrows">Flèches</option><option value="choices">Cases</option></select></label><label class="account-palette-size"><span><b>Onde de test permanente</b></span><select id="accountStreetPermanentWave" class="ranking-select"><option value="0">Désactivée</option><option value="1">Activée</option></select></label><label class="account-trust"><input type="checkbox" id="accountFirstWaveHelp"><span><b>Afficher la bulle d’aide et la pulsation dès la première utilisation d’une onde</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementNotifications"><span><b>Ne pas afficher les notifications des succès</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementRankings"><span><b>Ne pas afficher mon pseudo dans les classements des succès</b></span></label></div>
     ${isFirefox()?`<div class="achievement-preferences"><label class="account-trust"><input type="checkbox" id="accountFirefoxPerformance" ${firefoxPerformanceEnabled()?'checked':''}><span><b>Mode performances Firefox</b><small>Réduit certains effets visuels et opérations d’affichage afin d’améliorer la fluidité sur Firefox.</small></span></label></div>`:''}
     <div class="account-actions">
       <button class="ghost" id="accountAchievementsBtn">🏆 Mes succès</button>
@@ -1169,6 +1186,14 @@ async function renderAccountHome(){
   const permanentWave=$('#accountStreetPermanentWave');
   permanentWave.value=streetPermanentWaveEnabled()?'1':'0';
   permanentWave.onchange=()=>{try{localStorage.setItem(STREET_PERMANENT_WAVE_KEY,permanentWave.value);showToast('Préférence enregistrée sur ce navigateur');}catch(_error){permanentWave.value=streetPermanentWaveEnabled()?'1':'0';showErrorToast('Impossible d’enregistrer la préférence sur ce navigateur.');}};
+  const positionSelect=$('#accountPalettePosition');positionSelect.value=palettePosition;positionSelect.disabled=true;
+  positionSelect.onchange=async()=>{
+    const previous=palettePosition,selected=positionSelect.value,session=currentPlayerAccount?.session_token;
+    positionSelect.disabled=true;applyPalettePosition(selected);
+    try{const result=await supabaseRpc('orapa_set_palette_position',{p_session_token:session,p_position:selected});if(!result?.saved)throw new Error('Enregistrement refusé');showToast('Position de la réserve enregistrée');}
+    catch(error){if(currentPlayerAccount?.session_token===session){applyPalettePosition(previous);positionSelect.value=previous;}showErrorToast('Impossible d’enregistrer la position : '+error.message);}
+    finally{positionSelect.disabled=false;}
+  };
   const firefoxPerformance=$('#accountFirefoxPerformance');
   if(firefoxPerformance)firefoxPerformance.onchange=e=>{setFirefoxPerformanceMode(e.target.checked);showToast(e.target.checked?'Mode performances activé':'Mode performances désactivé');};
   $('#accountStatsBtn').onclick=openAccountStatistics;
@@ -1181,13 +1206,17 @@ async function renderAccountHome(){
   $('#accountPinBtn').onclick=showChangePin;
   $('#accountLogoutBtn').onclick=()=>{savePlayerAccount(null);setTrustedDevice(false);showAccountLogin();showToast('Déconnecté');};
   try{
+    const accountSession=currentPlayerAccount.session_token,positionRevision=palettePositionRevision;
     const [achievementPreferences,streetPreferences]=await Promise.all([supabaseRpc('orapa_get_achievement_preferences',{p_session_token:currentPlayerAccount.session_token}).catch(()=>({})),supabaseRpc('orapa_get_street_preferences',{p_session_token:currentPlayerAccount.session_token}).catch(()=>({wave_controls:'auto'}))]);
+    if(!positionSelect.isConnected||currentPlayerAccount?.session_token!==accountSession)return;
     $('#accountHideAchievementNotifications').checked=!!achievementPreferences.hide_notifications;
     $('#accountHideAchievementRankings').checked=!!achievementPreferences.hide_from_rankings;
     showFirstWaveHelp=!!achievementPreferences.show_first_wave_help;
     $('#accountFirstWaveHelp').checked=showFirstWaveHelp;
     paletteScale=normalizePaletteScale(achievementPreferences.palette_scale);
     $('#accountPaletteScale').value=String(paletteScale);
+    if(positionRevision===palettePositionRevision)applyPalettePosition(achievementPreferences.palette_position);
+    positionSelect.value=palettePosition;positionSelect.disabled=false;
     $('#accountStreetWaveControls').value=['auto','arrows','choices'].includes(streetPreferences.wave_controls)?streetPreferences.wave_controls:'auto';
     renderPalette();
     const saveAchievementPreferences=async()=>{paletteScale=normalizePaletteScale($('#accountPaletteScale').value);showFirstWaveHelp=$('#accountFirstWaveHelp').checked;renderPalette();try{await Promise.all([supabaseRpc('orapa_set_achievement_preferences',{p_session_token:currentPlayerAccount.session_token,p_hide_notifications:$('#accountHideAchievementNotifications').checked,p_hide_from_rankings:$('#accountHideAchievementRankings').checked,p_palette_scale:Math.round(paletteScale*100)}),supabaseRpc('orapa_set_first_wave_help_preference',{p_session_token:currentPlayerAccount.session_token,p_show_first_wave_help:showFirstWaveHelp}),supabaseRpc('orapa_set_street_preferences',{p_session_token:currentPlayerAccount.session_token,p_wave_controls:$('#accountStreetWaveControls').value})]);showToast('Préférences enregistrées');}catch(e){showErrorToast('Enregistrement impossible : '+e.message);}};
@@ -7378,9 +7407,12 @@ function init(){
     updateAccountFab();
     if(currentPlayerAccount?.session_token){
       try{
-        const preferences=await supabaseRpc('orapa_get_achievement_preferences',{p_session_token:currentPlayerAccount.session_token});
+        const session=currentPlayerAccount.session_token,positionRevision=palettePositionRevision;
+        const preferences=await supabaseRpc('orapa_get_achievement_preferences',{p_session_token:session});
+        if(currentPlayerAccount?.session_token!==session)return;
         paletteScale=normalizePaletteScale(preferences?.palette_scale);
         showFirstWaveHelp=!!preferences?.show_first_wave_help;
+        if(positionRevision===palettePositionRevision)applyPalettePosition(preferences?.palette_position);
         renderPalette();
       }catch(error){console.error('Chargement de la taille des gemmes impossible :',error);}
     }
