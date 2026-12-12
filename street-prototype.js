@@ -20,6 +20,8 @@
   const STREET_TRANSPARENT={name:'Transparent',hex:'#8a93a3'};
   const LABELS=['5','6','7','8','9','10','11','12','13','14','N','M','L','K','J','I','H','G','F','E','D','C','B','A','1','2','3','4'];
   const EPS=1e-6;
+  const STREET_RAY_CONTACT_TOLERANCE=.001;
+  function currentStreetUsesContactRules(){return !!state.isDailyStreet;}
 
   const PIECES=[
     {id:'blueSmall',name:'Bleue — 1 triangle',color:'blue',pivot:[1/3,1/3],poly:[[0,0],[1,0],[0,1]],walls:[]},
@@ -309,22 +311,29 @@
       collinearOverlap(wall[0],wall[1],blocked[0],blocked[1])||!!segmentIntersection(wall[0],wall[1],blocked[0],blocked[1],false)
     ));
   }
-  function directlyReachablePieceIds(placed,geometries){
+  function preferredStreetPieceHit(nearest,hit,segment,useContactRules){
+    if(!nearest)return true;
+    if(!useContactRules)return hit.t<nearest.t;
+    const sameContact=Math.abs(hit.t-nearest.t)<=STREET_RAY_CONTACT_TOLERANCE&&segment.wall!==nearest.wall&&collinearOverlap(segment.a,segment.b,nearest.a,nearest.b);
+    return sameContact?!!segment.wall:hit.t<nearest.t;
+  }
+  function directlyReachablePieceIds(placed,geometries,useContactRules=currentStreetUsesContactRules()){
     const segments=[];
     placed.forEach(piece=>{
       const geometry=geometries.get(piece.id);
       if(!geometry.definition.rayWallsOnly)geometry.poly.forEach((point,index)=>segments.push({a:point,b:geometry.poly[(index+1)%geometry.poly.length],piece}));
-      geometry.walls.forEach(wall=>segments.push({a:wall[0],b:wall[1],piece}));
+      geometry.walls.forEach(wall=>segments.push({a:wall[0],b:wall[1],piece,wall:true}));
     });
     const reachable=new Set();
     BOARD.boundary.forEach(edge=>edge.directions.forEach(direction=>{
-      const contacts=segments.filter(segment=>pointOnSegment(edge.mid,segment.a,segment.b,.2));
+      let contacts=segments.filter(segment=>pointOnSegment(edge.mid,segment.a,segment.b,.2));
+      if(useContactRules)contacts=contacts.filter(segment=>segment.wall||!contacts.some(other=>other.wall&&other.piece!==segment.piece&&collinearOverlap(segment.a,segment.b,other.a,other.b)));
       if(contacts.length){contacts.forEach(segment=>reachable.add(segment.piece.id));return;}
       const origin=add(edge.mid,mul(direction,.1));
       let nearest=null;
       segments.forEach(segment=>{
         const hit=raySegmentHit(origin,direction,segment.a,segment.b);
-        if(hit&&(!nearest||hit.t<nearest.t))nearest={...hit,...segment};
+        if(hit&&preferredStreetPieceHit(nearest,hit,segment,useContactRules))nearest={...hit,...segment};
       });
       if(nearest)reachable.add(nearest.piece.id);
     }));
@@ -386,7 +395,7 @@
     edge.directions.forEach((direction,index)=>{const score=dot(direction,inward);if(score>bestDot){best=index;bestDot=score;}});
     return best;
   }
-  function traceRay(edgeIndex,directionIndex,pieces){
+  function traceRay(edgeIndex,directionIndex,pieces,useContactRules=currentStreetUsesContactRules()){
     const entry=BOARD.boundary[edgeIndex],segments=[];
     pieces.filter(p=>p.anchor).forEach(piece=>{
       const geo=pieceGeometry(piece);
@@ -397,7 +406,8 @@
     // Une pièce peut poser l'un de ses murs exactement sur le bord. L'onde
     // frappe alors ce mur avant même d'entrer : elle ressort par l'autre
     // flèche de la même case, comme un rebond sur place.
-    const entryContacts=segments.filter(segment=>pointOnSegment(entry.mid,segment.a,segment.b,.2));
+    let entryContacts=segments.filter(segment=>pointOnSegment(entry.mid,segment.a,segment.b,.2));
+    if(useContactRules)entryContacts=entryContacts.filter(segment=>segment.wall||!entryContacts.some(other=>other.wall&&other.piece!==segment.piece&&collinearOverlap(segment.a,segment.b,other.a,other.b)));
     if(entryContacts.length){
       entryContacts.forEach(segment=>colorSet.add(segment.color));
       const reflected=reflectedDirection(direction,entryContacts[0].a,entryContacts[0].b);
@@ -410,8 +420,11 @@
       const stateKey=`${origin.x.toFixed(2)},${origin.y.toFixed(2)}:${direction.x.toFixed(3)},${direction.y.toFixed(3)}`;
       if(visited.has(stateKey)){loop=true;break;}visited.add(stateKey);
       let nearest=null;
-      segments.forEach(segment=>{const hit=raySegmentHit(origin,direction,segment.a,segment.b);if(hit&&(!nearest||hit.t<nearest.t))nearest={...hit,...segment,type:'piece'};});
-      BOARD.boundary.forEach(edge=>{const hit=raySegmentHit(origin,direction,edge.a,edge.b);if(hit&&(!nearest||hit.t<nearest.t))nearest={...hit,edge,type:'exit'};});
+      segments.forEach(segment=>{
+        const hit=raySegmentHit(origin,direction,segment.a,segment.b);if(!hit)return;
+        if(preferredStreetPieceHit(nearest,hit,segment,useContactRules))nearest={...hit,...segment,type:'piece'};
+      });
+      BOARD.boundary.forEach(edge=>{const hit=raySegmentHit(origin,direction,edge.a,edge.b);if(hit&&(!nearest||hit.t<nearest.t-(useContactRules?STREET_RAY_CONTACT_TOLERANCE:0)))nearest={...hit,edge,type:'exit'};});
       if(!nearest)break;
       points.push(nearest.point);
       if(nearest.type==='exit'){exit=nearest.edge;exitDirectionIndex=matchingExitDirection(exit,direction);break;}
@@ -752,10 +765,11 @@
     }
     return false;
   }
-  // Générateur isolé pour le futur défi : aucun état de partie n'est modifié.
-  // La graine versionnée préserve les grilles une fois le mode mis en service.
+  // Générateur isolé : aucun état de partie n'est modifié. La graine reste
+  // stable, mais les règles de placement peuvent changer les anciennes grilles.
   function generateStreetDailyLayout(dateKey){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(dateKey))return null;
+    const useContactRules=true;
     const rng=mulberry32(seedFromString(`STREET-DAILY-V1-${dateKey}`));
     const shuffle=items=>{const out=[...items];for(let i=out.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[out[i],out[j]]=[out[j],out[i]];}return out;};
     const targetCount=5+Math.floor(rng()*4),centralZone=rng()<.5,contacts=Math.floor(rng()*3),shared=contacts===2&&rng()<.5;
@@ -770,6 +784,7 @@
           // polygonsConflict peut signaler un côté partagé avant de détecter
           // un chevauchement ailleurs sur des formes concaves.
           if(BOARD.triangles.some(triangle=>{const center=triangleCenter(triangle);return pointInPolygon(center,geo.poly,false)&&pointInPolygon(center,geometries[j].poly,false);}))return false;
+          if(useContactRules&&geo.walls.some(a=>geometries[j].walls.some(b=>collinearOverlap(a[0],a[1],b[0],b[1]))))return false;
           const conflict=polygonsConflict(geo.poly,geometries[j].poly);
           if(conflict==='overlap')return false;
           if(conflict==='side'){sides++;pairs.push([i,j]);}
@@ -782,7 +797,7 @@
       if(!final)return true;
       if(sides!==contacts)return false;
       if(contacts===2&&(new Set(pairs.flat()).size===3)!==shared)return false;
-      return directlyReachablePieceIds(pieces,new Map(pieces.map((piece,index)=>[piece.id,geometries[index]]))).size===pieces.length;
+      return directlyReachablePieceIds(pieces,new Map(pieces.map((piece,index)=>[piece.id,geometries[index]])),useContactRules).size===pieces.length;
     };
     for(let attempt=0;attempt<400;attempt++){
       const pool=shuffle(definitions),chosen=[],colors={};
@@ -1961,7 +1976,7 @@
     if(!await ensureCurrentAppVersion(true,true))return false;
     const layout=generateStreetDailyLayout(date);
     if(!layout){showErrorToast('Impossible de générer le défi Street.');return false;}
-    const context={generator_version:'STREET1',piece_types:layout.pieces.map(piece=>piece.id),special_rules:{central_zone:layout.centralZone,side_contacts:layout.contacts}};
+    const context={generator_version:'STREET2',piece_types:layout.pieces.map(piece=>piece.id),special_rules:{central_zone:layout.centralZone,side_contacts:layout.contacts}};
     const start=resumeAttempt?{ok:true,resumed:true,attempt:resumeAttempt}:await prepareNewActiveAttempt({kind:'dailyStreet',reference:date,context},true);
     if(!start?.ok){if(start?.resume&&start.attempt)await resumeServerAttempt(start.attempt);else if(start?.reason==='already_played')showToast('Ce défi a déjà été joué.');return false;}
     streetTutorial={active:false,stage:0,puzzle:false,secretPieces:[],draftIndex:0};byId('streetTutorialCoach')?.remove();
