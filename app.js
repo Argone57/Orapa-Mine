@@ -817,7 +817,7 @@ function renderAboutGamesByMode(rows){
   });
   const periodLabel=aboutSelectedActivityDate?activityDateLabel(aboutSelectedActivityDate):'30 jours';
   const periodUnavailable=aboutGamesActivityByModeFailed?'Détail temporairement indisponible.':null;
-  const hint=aboutSelectedActivityDate?'Recliquer : 30 jours':'Cliquer : détail du jour';
+  const hint=aboutSelectedActivityDate?'Recliquez : 30 jours':'Cliquez sur une date : détail du jour';
   host.innerHTML=`<h3>Parties jouées par mode <span>${hint}</span></h3><table><thead><tr><th scope="col">Mode de jeu</th><th scope="col">${periodLabel}</th><th scope="col">Total</th></tr></thead><tbody>${ABOUT_GAME_MODES.map(([key,label])=>`<tr><th scope="row">${label}</th><td>${globalGamesActivityByModeCache?(periodCounts.get(key)||0).toLocaleString('fr-FR'):'—'}</td><td>${(counts.get(key)||0).toLocaleString('fr-FR')}</td></tr>`).join('')}</tbody></table>${periodUnavailable?`<p class="about-modes-note">${periodUnavailable}</p>`:''}`;
 }
 async function openAboutModal(){
