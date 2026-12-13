@@ -373,11 +373,11 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
 .about-chart-point{fill:var(--panel);stroke:var(--gold-bright);pointer-events:none}
 .about-chart-point.selected{fill:var(--gold-bright);stroke:var(--text);stroke-width:2}
 .about-chart-hit{fill:transparent;cursor:pointer}
-.about-chart-hit:focus-visible{outline:none}
+.about-chart-hit:focus,.about-chart-hit:focus-visible{outline:none;stroke:none}
 .about-chart-tooltip{position:absolute;z-index:2;transform:translate(-50%,-115%);padding:5px 8px;white-space:nowrap;pointer-events:none;background:var(--panel-2);color:var(--text);border:1px solid var(--gold);border-radius:6px;box-shadow:0 3px 12px #0005;font-size:.68rem;font-weight:600}
 .about-chart-tooltip[hidden]{display:none}
 .about-modes{padding:10px 12px}
-.about-modes h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 7px;color:var(--gold-bright);font-size:.76rem}
+.about-modes h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 7px;color:var(--gold-bright);font-size:.72rem}
 .about-modes h3 span{color:var(--text-dim);font:500 .65rem 'Space Grotesk',sans-serif;white-space:nowrap}
 .about-modes table{width:100%;border-collapse:collapse;font-size:.72rem}
 .about-modes th,.about-modes td{padding:5px 2px;text-align:left;border-bottom:1px solid var(--vein)}
@@ -387,6 +387,7 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
 .about-modes tbody tr:last-child th,.about-modes tbody tr:last-child td{border-bottom:0}
 .about-modes-loading{color:var(--text-dim);font-size:.72rem;text-align:center;padding:8px}
 .about-modes .about-modes-note{margin:7px 0 0;color:var(--text-dim);font-size:.65rem;line-height:1.35}
+@media(max-width:380px){.about-modes h3{font-size:.66rem}.about-modes h3 span{font-size:.56rem}}
 .account-theme-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,235px);align-items:center;gap:10px}
 .account-theme-controls{display:grid;grid-template-columns:38px minmax(0,1fr) 38px;gap:4px;align-items:center}
 .account-theme-controls .ranking-select{min-width:0;margin:0;padding:8px 4px;font-size:.73rem}
@@ -1069,6 +1070,6 @@ html[data-visual-theme] .mix-board,html[data-visual-theme] .readonly-grid-board{
   </div>
 </div>
 
-<script src="boot.js?v=20261213-0004"></script>
+<script src="boot.js?v=20261213-0005"></script>
 </body>
 </html>

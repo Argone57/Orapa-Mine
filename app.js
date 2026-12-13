@@ -817,7 +817,8 @@ function renderAboutGamesByMode(rows){
   });
   const periodLabel=aboutSelectedActivityDate?activityDateLabel(aboutSelectedActivityDate):'30 jours';
   const periodUnavailable=aboutGamesActivityByModeFailed?'Détail temporairement indisponible.':null;
-  host.innerHTML=`<h3>Parties jouées par mode</h3><table><thead><tr><th scope="col">Mode de jeu</th><th scope="col">Total</th><th scope="col">${periodLabel}</th></tr></thead><tbody>${ABOUT_GAME_MODES.map(([key,label])=>`<tr><th scope="row">${label}</th><td>${(counts.get(key)||0).toLocaleString('fr-FR')}</td><td>${globalGamesActivityByModeCache?(periodCounts.get(key)||0).toLocaleString('fr-FR'):'—'}</td></tr>`).join('')}</tbody></table>${periodUnavailable?`<p class="about-modes-note">${periodUnavailable}</p>`:aboutSelectedActivityDate?'<p class="about-modes-note">Clique à nouveau sur le point pour revenir aux 30 jours.</p>':''}`;
+  const hint=aboutSelectedActivityDate?'Recliquer : 30 jours':'Cliquer : détail du jour';
+  host.innerHTML=`<h3>Parties jouées par mode <span>${hint}</span></h3><table><thead><tr><th scope="col">Mode de jeu</th><th scope="col">Total</th><th scope="col">${periodLabel}</th></tr></thead><tbody>${ABOUT_GAME_MODES.map(([key,label])=>`<tr><th scope="row">${label}</th><td>${(counts.get(key)||0).toLocaleString('fr-FR')}</td><td>${globalGamesActivityByModeCache?(periodCounts.get(key)||0).toLocaleString('fr-FR'):'—'}</td></tr>`).join('')}</tbody></table>${periodUnavailable?`<p class="about-modes-note">${periodUnavailable}</p>`:''}`;
 }
 async function openAboutModal(){
   const modal=$('#aboutModal'),total=$('#aboutGamesTotal'),activity=$('#aboutGamesActivity'),modes=$('#aboutGamesByMode'),jobs=[];
