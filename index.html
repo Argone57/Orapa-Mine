@@ -365,6 +365,18 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
 <style>.placement-survey-tools[hidden],.placement-survey-svg[hidden],.placement-survey-walls[hidden],.placement-survey-points[hidden]{display:none!important}.placement-survey-tools{grid-template-columns:repeat(3,minmax(0,1fr))}.placement-survey-tools input{grid-column:span 1}.placement-survey-tools span{grid-column:span 2}.placement-survey-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}.placement-survey-actions button{min-width:0}.placement-survey-svg{z-index:6;pointer-events:none}.placement-survey-walls{position:absolute;inset:0;z-index:6;pointer-events:none}.placement-survey-walls .placement-survey-wall{position:absolute;height:4px;background:#ff9d4f;border-radius:999px;transform-origin:left center;filter:drop-shadow(0 0 1px #120e0a)}.placement-survey-points{position:absolute;inset:0;z-index:7;pointer-events:none}.placement-survey-points .placement-survey-vertex{position:absolute;width:10px;height:10px;padding:0;border:1px solid #1c140c;border-radius:50%;background:#ffdb83;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer}.placement-survey-points .placement-survey-vertex.selected{background:#ff765d;border-color:#fff0c4;box-shadow:0 0 0 1px #fff0c4}</style>
 <style>.street-piece-card.street-tutorial-target{background:rgba(255,215,102,.22)!important;box-shadow:inset 0 0 0 2px #ffe29a,0 0 12px rgba(255,215,102,.45);border-radius:8px}</style>
 <style>.daily-kind-tabs:has(#dailyRankingStreet),.daily-kind-tabs:has(#accountDailyStreet){grid-template-columns:repeat(3,minmax(0,1fr))}</style>
+<style>
+.account-theme-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,235px);align-items:center;gap:10px}
+.account-theme-controls{display:grid;grid-template-columns:38px minmax(0,1fr) 38px;gap:4px;align-items:center}
+.account-theme-controls .ranking-select{min-width:0;margin:0;padding:8px 4px;font-size:.73rem}
+.account-theme-controls button{width:38px;height:40px;padding:0;font-size:1.35rem;line-height:1}
+@media(max-width:480px){.account-theme-row{grid-template-columns:1fr;gap:6px}.account-theme-controls{grid-template-columns:42px minmax(0,1fr) 42px}.account-theme-controls button{width:42px;height:42px}}
+html[data-visual-theme] body,html[data-visual-theme] .street-prototype{background:var(--bg)}
+html[data-visual-theme] .street-panel,html[data-visual-theme] .tutorial-coach{background:var(--panel-2)}
+html[data-visual-theme] button.primary,html[data-visual-theme] button.ghost.active{background:var(--panel-2);color:var(--gold-bright)}
+html[data-visual-theme] .mode-pill.live{background:var(--panel-2);color:var(--gold-bright)}
+html[data-visual-theme] .street-label-base{fill:var(--panel)}
+</style>
 </head>
 <body class="home-view app-loading">
 <div class="lab-banner" role="status">🧪 PRÉPRODUCTION — services en ligne actifs</div>
@@ -1030,6 +1042,6 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
   </div>
 </div>
 
-<script src="boot.js?v=20261212-0002"></script>
+<script src="boot.js?v=20261213-0001"></script>
 </body>
 </html>

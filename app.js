@@ -251,6 +251,62 @@ let paletteScale = 1;
 let showFirstWaveHelp = false;
 let palettePosition = 'top';
 let palettePositionRevision = 0;
+const VISUAL_THEMES=[
+  ['explorateur','Marron · actuel'],['desert','Sable','#382419','#543a26','#b58d5c','#f2cd88','#f6ead7','#c9b396'],
+  ['parchemin','Beige clair','#f4ead6','#e9d8b8','#9a7651','#67431f','#322718','#6d5b44'],
+  ['cerisier','Rose clair','#faedf0','#f1d9e0','#bd8797','#733c58','#3d2533','#785965'],
+  ['crepuscule','Rose foncé','#321c2a','#4a2c3c','#c2859c','#ffd3d6','#fff1ed','#deb7bd'],
+  ['volcan','Rouge brique','#211716','#382522','#a36952','#ffc68d','#f9e5d7','#c8aaa0'],
+  ['amethyste','Violet prune','#21172a','#352642','#9878ad','#e4c4f1','#f6eafa','#c3a9d0'],
+  ['nebuleuse','Violet nuit','#171328','#292041','#7665a9','#d8baf6','#f2ecff','#bab0d4'],
+  ['nuit','Bleu nuit','#111425','#1d233b','#69799d','#c8d6f1','#e8eefa','#a8b1c8'],
+  ['aurore','Bleu glacier','#101d2b','#1a303d','#689caa','#aee9d5','#e3f5f2','#a3bec4'],
+  ['cristal','Turquoise foncé','#102020','#1d3535','#61928d','#a8ddd0','#e2f1e9','#a4bfba'],
+  ['baker','Vert foncé','#101b19','#1a2c25','#72866a','#e1c287','#edf0df','#abbbaa'],
+  ['foret','Vert forêt','#152316','#253720','#788f55','#d8d69a','#f2f0db','#b7c3a0'],
+  ['surprise','Thème aléatoire chaque jour']
+];
+const VISUAL_THEME_IDS=VISUAL_THEMES.map(theme=>theme[0]);
+let visualTheme='explorateur',visualThemeRevision=0,visualThemeSave=Promise.resolve(),visualThemeMidnightTimer=null;
+function normalizedVisualTheme(value){return VISUAL_THEME_IDS.includes(value)?value:'explorateur';}
+function dailyVisualTheme(date=new Date()){
+  const count=VISUAL_THEMES.length-1,day=Math.floor(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/86400000),cycle=Math.floor(day/count),index=((day%count)+count)%count;
+  const permutation=round=>{let seed=(Math.imul(round,0x9e3779b1)^0x4f524150)>>>0;const items=VISUAL_THEMES.slice(0,-1).map(theme=>theme[0]);for(let i=items.length-1;i>0;i--){seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;const j=(seed>>>0)%(i+1);[items[i],items[j]]=[items[j],items[i]];}return items;};
+  const current=permutation(cycle),previous=permutation(cycle-1);if(current[0]===previous[count-1])[current[0],current[1]]=[current[1],current[0]];
+  return current[index];
+}
+function applyVisualTheme(value){
+  visualTheme=normalizedVisualTheme(value);visualThemeRevision++;
+  if(visualThemeMidnightTimer!==null){clearTimeout(visualThemeMidnightTimer);visualThemeMidnightTimer=null;}
+  const actual=visualTheme==='surprise'?dailyVisualTheme():visualTheme,theme=VISUAL_THEMES.find(item=>item[0]===actual),root=document.documentElement;
+  const keys=['--bg','--panel','--panel-2','--stone','--stone-2','--vein','--vein-light','--gold','--gold-bright','--text','--text-dim','--text-faint'];
+  keys.forEach(key=>root.style.removeProperty(key));
+  if(actual!=='explorateur'){
+    const [, ,bg,panel,border,gold,text,muted]=theme;
+    const values=[bg,panel,panel,panel,panel,border,border,gold,gold,text,muted,muted];keys.forEach((key,index)=>root.style.setProperty(key,values[index]));
+    root.dataset.visualTheme=actual;
+  }else delete root.dataset.visualTheme;
+  const select=document.getElementById('accountVisualTheme');if(select)select.value=visualTheme;
+  if(visualTheme==='surprise'){
+    const tomorrow=new Date();tomorrow.setHours(24,0,0,0);
+    visualThemeMidnightTimer=setTimeout(()=>{visualThemeMidnightTimer=null;if(visualTheme==='surprise')applyVisualTheme('surprise');},Math.max(1000,tomorrow.getTime()-Date.now()+100));
+  }
+}
+function cachedVisualTheme(account){try{return normalizedVisualTheme(localStorage.getItem('orapaVisualTheme:'+account?.id));}catch(_error){return 'explorateur';}}
+function cacheVisualTheme(account,value){try{if(account?.id)localStorage.setItem('orapaVisualTheme:'+account.id,normalizedVisualTheme(value));}catch(_error){}}
+async function loadAccountVisualTheme(account=currentPlayerAccount){
+  if(!account?.session_token)return;
+  const revision=visualThemeRevision,session=account.session_token;
+  try{const result=await supabaseRpc('orapa_get_visual_theme',{p_session_token:session});if(currentPlayerAccount?.session_token!==session||revision!==visualThemeRevision)return;const value=normalizedVisualTheme(result?.visual_theme);cacheVisualTheme(account,value);applyVisualTheme(value);}
+  catch(error){console.warn('Chargement du thème impossible :',error);}
+}
+function saveAccountVisualTheme(value){
+  const account=currentPlayerAccount,session=account?.session_token;if(!session)return;
+  const previous=visualTheme,selected=normalizedVisualTheme(value);applyVisualTheme(selected);const revision=visualThemeRevision;
+  visualThemeSave=visualThemeSave.catch(()=>{}).then(async()=>{
+    const result=await supabaseRpc('orapa_set_visual_theme',{p_session_token:session,p_theme:selected});if(!result?.saved)throw new Error('Enregistrement refusé');cacheVisualTheme(account,selected);
+  }).catch(error=>{if(currentPlayerAccount?.session_token===session&&visualThemeRevision===revision)applyVisualTheme(previous);showErrorToast('Impossible d’enregistrer le thème : '+error.message);});
+}
 function applyPalettePosition(value){
   palettePositionRevision++;
   palettePosition=value==='bottom'?'bottom':'top';
@@ -649,6 +705,7 @@ const DAILY_REMIX_FINAL_SNAPSHOTS_KEY = `${LOCAL_STORAGE_PREFIX}DailyRemixFinalS
 // indépendant du compte : chaque navigateur garde sa propre dernière visite.
 const UPDATES_READ_KEY = `${LOCAL_STORAGE_PREFIX}UpdatesReadV2`;
 const GAME_UPDATES = [
+  {id:'themes-20261213',date:'13/12/2026',title:'Ajout de thèmes visuels.'},
   {id:'inversion-20261204',date:'04/12/2026',title:'Ajout d\'une option pour inverser la zone des pièces à placer avec la grille.'},
   {id:'permatest-20261204',date:'04/12/2026',title:'Ajout d\'une option pour Street permettant d\'afficher l\'onde de test à chaque clic, y compris lors du lancement d’une onde réelle (désactivée par défaut).'},
   {id:'Defi-streetv2-20261202',date:'02/12/2026',title:'Le défi du jour Street arrive le 03/12/2026.'},
@@ -909,7 +966,7 @@ function loadPlayerAccount(){
 function savePlayerAccount(account){
   const previousAccountId=currentPlayerAccount?.id;
   currentPlayerAccount=account||null;
-  if(previousAccountId!==currentPlayerAccount?.id)applyPalettePosition('top');
+  if(previousAccountId!==currentPlayerAccount?.id){applyPalettePosition('top');applyVisualTheme(currentPlayerAccount?cachedVisualTheme(currentPlayerAccount):'explorateur');if(currentPlayerAccount)void loadAccountVisualTheme(currentPlayerAccount);}
   myludoPreferencesCache=null;
   if(!currentPlayerAccount)showFirstWaveHelp=false;
   invalidateGlobalSoloScores();
@@ -1170,7 +1227,7 @@ async function renderAccountHome(){
   content.innerHTML=`<div class="account-card account-profile-row"><strong>👤 ${escapeHtml(currentPlayerAccount.display_name)}</strong><span class="account-status connected">● Connecté</span></div>
     <button class="ghost account-stats-button" id="accountStatsBtn">📊 Statistiques</button>
     <label class="account-trust"><input type="checkbox" id="accountTrustDevice" ${isTrustedDevice()?'checked':''}><span><b>Enregistrer mes scores sans redemander le code sur cet appareil</b></span></label>
-    <div class="achievement-preferences"><label class="account-palette-size"><span><b>Taille des pièces à placer</b></span><select id="accountPaletteScale" class="ranking-select"><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 %</option></select></label><label class="account-palette-size"><span><b>Zone des pièces à placer</b></span><select id="accountPalettePosition" class="ranking-select"><option value="top">En haut</option><option value="bottom">En bas</option></select></label><label class="account-palette-size"><span><b>Commandes des ondes Orapa Street</b></span><select id="accountStreetWaveControls" class="ranking-select"><option value="auto">Auto</option><option value="arrows">Flèches</option><option value="choices">Cases</option></select></label><label class="account-palette-size"><span><b>Onde de test permanente</b></span><select id="accountStreetPermanentWave" class="ranking-select"><option value="0">Désactivée</option><option value="1">Activée</option></select></label><label class="account-trust"><input type="checkbox" id="accountFirstWaveHelp"><span><b>Afficher la bulle d’aide et la pulsation dès la première utilisation d’une onde</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementNotifications"><span><b>Ne pas afficher les notifications des succès</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementRankings"><span><b>Ne pas afficher mon pseudo dans les classements des succès</b></span></label></div>
+    <div class="achievement-preferences"><div class="account-theme-row"><label for="accountVisualTheme"><b>Thème visuel</b></label><div class="account-theme-controls"><button type="button" class="ghost" id="accountThemePrevious" aria-label="Thème précédent">‹</button><select id="accountVisualTheme" class="ranking-select">${VISUAL_THEMES.map(([id,label])=>`<option value="${id}">${label}</option>`).join('')}</select><button type="button" class="ghost" id="accountThemeNext" aria-label="Thème suivant">›</button></div></div><label class="account-palette-size"><span><b>Taille des pièces à placer</b></span><select id="accountPaletteScale" class="ranking-select"><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 %</option></select></label><label class="account-palette-size"><span><b>Zone des pièces à placer</b></span><select id="accountPalettePosition" class="ranking-select"><option value="top">En haut</option><option value="bottom">En bas</option></select></label><label class="account-palette-size"><span><b>Commandes des ondes Orapa Street</b></span><select id="accountStreetWaveControls" class="ranking-select"><option value="auto">Auto</option><option value="arrows">Flèches</option><option value="choices">Cases</option></select></label><label class="account-palette-size"><span><b>Onde de test permanente</b></span><select id="accountStreetPermanentWave" class="ranking-select"><option value="0">Désactivée</option><option value="1">Activée</option></select></label><label class="account-trust"><input type="checkbox" id="accountFirstWaveHelp"><span><b>Afficher la bulle d’aide et la pulsation dès la première utilisation d’une onde</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementNotifications"><span><b>Ne pas afficher les notifications des succès</b></span></label><label class="account-trust"><input type="checkbox" id="accountHideAchievementRankings"><span><b>Ne pas afficher mon pseudo dans les classements des succès</b></span></label></div>
     ${isFirefox()?`<div class="achievement-preferences"><label class="account-trust"><input type="checkbox" id="accountFirefoxPerformance" ${firefoxPerformanceEnabled()?'checked':''}><span><b>Mode performances Firefox</b><small>Réduit certains effets visuels et opérations d’affichage afin d’améliorer la fluidité sur Firefox.</small></span></label></div>`:''}
     <div class="account-actions">
       <button class="ghost" id="accountAchievementsBtn">🏆 Mes succès</button>
@@ -1183,6 +1240,10 @@ async function renderAccountHome(){
       <button class="danger account-logout-button" id="accountLogoutBtn">🚪 Se déconnecter</button>
     </div>`;
   $('#accountTrustDevice').onchange=e=>setTrustedDevice(e.target.checked);
+  const themeSelect=$('#accountVisualTheme');themeSelect.value=visualTheme;
+  themeSelect.onchange=()=>saveAccountVisualTheme(themeSelect.value);
+  const stepTheme=direction=>{const index=VISUAL_THEME_IDS.indexOf(visualTheme);saveAccountVisualTheme(VISUAL_THEME_IDS[(index+direction+VISUAL_THEME_IDS.length)%VISUAL_THEME_IDS.length]);};
+  $('#accountThemePrevious').onclick=()=>stepTheme(-1);$('#accountThemeNext').onclick=()=>stepTheme(1);
   const permanentWave=$('#accountStreetPermanentWave');
   permanentWave.value=streetPermanentWaveEnabled()?'1':'0';
   permanentWave.onchange=()=>{try{localStorage.setItem(STREET_PERMANENT_WAVE_KEY,permanentWave.value);showToast('Préférence enregistrée sur ce navigateur');}catch(_error){permanentWave.value=streetPermanentWaveEnabled()?'1':'0';showErrorToast('Impossible d’enregistrer la préférence sur ce navigateur.');}};
@@ -7380,6 +7441,7 @@ $('#placementSurveyCopyPlacements').addEventListener('click',async()=>{
 // ---------------------------------------------------------------------
 function init(){
   document.body.classList.toggle('preproduction',IS_PREPRODUCTION);
+  applyVisualTheme(currentPlayerAccount?cachedVisualTheme(currentPlayerAccount):'explorateur');
   renderUpdatesButton();
   applyFirefoxPerformanceMode();
   updateAccountFab();
@@ -7405,6 +7467,7 @@ function init(){
   // Une éventuelle grille créée par ce compte est fermée après validation.
   void validateSavedAccount().then(async()=>{
     updateAccountFab();
+    if(currentPlayerAccount?.session_token)void loadAccountVisualTheme(currentPlayerAccount);
     if(currentPlayerAccount?.session_token){
       try{
         const session=currentPlayerAccount.session_token,positionRevision=palettePositionRevision;
@@ -7433,6 +7496,7 @@ ensureCurrentAppVersion(false,true);
 window.addEventListener('pageshow',()=>ensureCurrentAppVersion(false,true));
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible')return;
+  if(visualTheme==='surprise')applyVisualTheme(visualTheme);
   ensureCurrentAppVersion(false,true);
   void refreshCurrentActiveAttemptProgress(true);
 });
