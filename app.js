@@ -755,6 +755,7 @@ function openUpdatesModal(history=false){
 }
 let globalGamesTotalCache=null;
 let globalGamesActivityCache=null;
+let globalGamesByModeCache=null;
 let publicPlayerDirectoryCache=null;
 const publicPlayerStatsCache=new Map();
 function activityDateLabel(value){
@@ -774,10 +775,38 @@ function renderAboutGamesActivity(rows){
   const middle=Math.floor((activity.length-1)/2),labelIndexes=[0,middle,activity.length-1];
   const tickValues=[maximum,Math.round(maximum/2),0].filter((value,index,array)=>array.indexOf(value)===index);
   const total=activity.reduce((sum,row)=>sum+row.games,0);
-  host.innerHTML=`<div class="about-activity-head"><b>Activité des 30 derniers jours</b><span>${total.toLocaleString('fr-FR')} partie${total===1?'':'s'}</span></div><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Évolution du nombre de parties jouées pendant les 30 derniers jours"><defs><linearGradient id="aboutActivityGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#e6c27a" stop-opacity=".32"/><stop offset="100%" stop-color="#e6c27a" stop-opacity=".025"/></linearGradient></defs>${tickValues.map(value=>`<line class="about-chart-grid" x1="${pad.left}" y1="${y(value)}" x2="${pad.left+plotWidth}" y2="${y(value)}"/><text class="about-chart-axis" x="${pad.left-6}" y="${y(value)+3}" text-anchor="end">${value}</text>`).join('')}<polygon class="about-chart-area" points="${area}"/><polyline class="about-chart-line" points="${points}"/>${activity.map((row,index)=>`<circle class="about-chart-point" cx="${x(index)}" cy="${y(row.games)}" r="2.7" tabindex="0"><title>${activityDateLabel(row.date)} : ${row.games} partie${row.games===1?'':'s'}</title></circle>`).join('')}${labelIndexes.map((index,labelIndex)=>`<text class="about-chart-axis" x="${x(index)}" y="${height-5}" text-anchor="${labelIndex===0?'start':labelIndex===labelIndexes.length-1?'end':'middle'}">${activityDateLabel(activity[index].date)}</text>`).join('')}</svg>`;
+  const hitWidth=activity.length===1?plotWidth:plotWidth/(activity.length-1);
+  host.innerHTML=`<div class="about-activity-head"><b>Activité des 30 derniers jours</b><span>${total.toLocaleString('fr-FR')} partie${total===1?'':'s'}</span></div><div class="about-chart-wrap"><svg viewBox="0 0 ${width} ${height}" role="group" aria-label="Évolution du nombre de parties jouées pendant les 30 derniers jours"><defs><linearGradient id="aboutActivityGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--gold-bright)" stop-opacity=".25"/><stop offset="100%" stop-color="var(--gold-bright)" stop-opacity=".025"/></linearGradient></defs>${tickValues.map(value=>`<line class="about-chart-grid" x1="${pad.left}" y1="${y(value)}" x2="${pad.left+plotWidth}" y2="${y(value)}"/><text class="about-chart-axis" x="${pad.left-6}" y="${y(value)+3}" text-anchor="end">${value}</text>`).join('')}<polygon class="about-chart-area" points="${area}"/><polyline class="about-chart-line" points="${points}"/>${activity.map((row,index)=>`<circle class="about-chart-point" data-point="${index}" cx="${x(index)}" cy="${y(row.games)}" r="2.7"/>`).join('')}${labelIndexes.map((index,labelIndex)=>`<text class="about-chart-axis" x="${x(index)}" y="${height-5}" text-anchor="${labelIndex===0?'start':labelIndex===labelIndexes.length-1?'end':'middle'}">${activityDateLabel(activity[index].date)}</text>`).join('')}${activity.map((row,index)=>`<rect class="about-chart-hit" x="${x(index)-hitWidth/2}" y="${pad.top}" width="${hitWidth}" height="${plotHeight}" data-index="${index}" tabindex="0" role="button" aria-label="${activityDateLabel(row.date)} : ${row.games} partie${row.games===1?'':'s'}"/>`).join('')}</svg><div class="about-chart-tooltip" role="status" hidden></div></div>`;
+  const tooltip=host.querySelector('.about-chart-tooltip'),chartWrap=host.querySelector('.about-chart-wrap'),markers=host.querySelectorAll('.about-chart-point');let pinned=null;
+  function showPoint(index){
+    markers.forEach((marker,i)=>marker.classList.toggle('selected',i===index));
+    if(index===null){tooltip.hidden=true;return;}
+    const row=activity[index];tooltip.textContent=`${activityDateLabel(row.date)} : ${row.games.toLocaleString('fr-FR')} partie${row.games===1?'':'s'}`;
+    tooltip.hidden=false;
+    const half=tooltip.offsetWidth/2,chartWidth=chartWrap.clientWidth,chartHeight=chartWrap.clientHeight;
+    tooltip.style.left=`${Math.max(half+2,Math.min(chartWidth-half-2,x(index)/width*chartWidth))}px`;
+    tooltip.style.top=`${Math.max(tooltip.offsetHeight*1.15+2,y(row.games)/height*chartHeight)}px`;
+  }
+  host.querySelectorAll('.about-chart-hit').forEach(hit=>{
+    const index=Number(hit.dataset.index);
+    hit.addEventListener('pointerenter',event=>{if(event.pointerType!=='touch')showPoint(index);});
+    hit.addEventListener('pointerleave',()=>showPoint(pinned));
+    hit.addEventListener('focus',()=>showPoint(index));
+    hit.addEventListener('blur',()=>showPoint(pinned));
+    const toggle=()=>{pinned=pinned===index?null:index;showPoint(pinned);};
+    hit.addEventListener('click',toggle);
+    hit.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();toggle();}});
+  });
+}
+const ABOUT_GAME_MODES=[['mine','Orapa Mine'],['space','Orapa Space'],['street','Orapa Street'],['lost','Gemme perdue'],['earth_sky','Terre et Ciel'],['daily_classic','Défi classique'],['daily_remix','Défi remix'],['daily_street','Défi Street']];
+function renderAboutGamesByMode(rows){
+  const host=$('#aboutGamesByMode');if(!host)return;
+  if(!Array.isArray(rows)){host.innerHTML='<div class="about-modes-loading">Répartition temporairement indisponible.</div>';return;}
+  const counts=new Map(rows.map(row=>[row.mode,Math.max(0,Number(row.games)||0)]));
+  host.innerHTML=`<h3>Parties jouées par mode <span>depuis le début</span></h3><table><thead><tr><th scope="col">Mode de jeu</th><th scope="col">Parties</th></tr></thead><tbody>${ABOUT_GAME_MODES.map(([key,label])=>`<tr><th scope="row">${label}</th><td>${(counts.get(key)||0).toLocaleString('fr-FR')}</td></tr>`).join('')}</tbody></table>`;
 }
 async function openAboutModal(){
-  const modal=$('#aboutModal'),total=$('#aboutGamesTotal'),activity=$('#aboutGamesActivity'),jobs=[];
+  const modal=$('#aboutModal'),total=$('#aboutGamesTotal'),activity=$('#aboutGamesActivity'),modes=$('#aboutGamesByMode'),jobs=[];
   modal.classList.add('open');
   if(globalGamesTotalCache!==null){
     total.textContent=`${globalGamesTotalCache.toLocaleString('fr-FR')} partie${globalGamesTotalCache===1?'':'s'} jouée${globalGamesTotalCache===1?'':'s'} au total`;
@@ -800,6 +829,11 @@ async function openAboutModal(){
       globalGamesActivityCache=Array.isArray(rows)?rows:[];
       if(modal.classList.contains('open'))renderAboutGamesActivity(globalGamesActivityCache);
     }).catch(()=>{if(modal.classList.contains('open'))activity.innerHTML='<div class="about-activity-loading">Activité temporairement indisponible.</div>';}));
+  }
+  if(globalGamesByModeCache){renderAboutGamesByMode(globalGamesByModeCache);}
+  else{
+    modes.innerHTML='<div class="about-modes-loading">Chargement des modes…</div>';
+    jobs.push(supabaseRpc('orapa_games_by_mode').then(rows=>{if(!Array.isArray(rows))throw new Error('Données indisponibles');globalGamesByModeCache=rows;if(modal.classList.contains('open'))renderAboutGamesByMode(rows);}).catch(()=>{if(modal.classList.contains('open'))renderAboutGamesByMode(null);}));
   }
   await Promise.allSettled(jobs);
 }
