@@ -252,7 +252,7 @@ let showFirstWaveHelp = false;
 let palettePosition = 'top';
 let palettePositionRevision = 0;
 const VISUAL_THEMES=[
-  ['explorateur','Marron · actuel'],['desert','Sable','#382419','#543a26','#b58d5c','#f2cd88','#f6ead7','#c9b396'],
+  ['explorateur','Marron · par défaut'],['desert','Sable','#382419','#543a26','#b58d5c','#f2cd88','#f6ead7','#c9b396'],
   ['parchemin','Beige clair','#f4ead6','#e9d8b8','#9a7651','#67431f','#322718','#6d5b44'],
   ['cerisier','Rose clair','#faedf0','#f1d9e0','#bd8797','#733c58','#3d2533','#785965'],
   ['crepuscule','Rose foncé','#321c2a','#4a2c3c','#c2859c','#ffd3d6','#fff1ed','#deb7bd'],
@@ -264,7 +264,7 @@ const VISUAL_THEMES=[
   ['cristal','Turquoise foncé','#102020','#1d3535','#61928d','#a8ddd0','#e2f1e9','#a4bfba'],
   ['baker','Vert foncé','#101b19','#1a2c25','#72866a','#e1c287','#edf0df','#abbbaa'],
   ['foret','Vert forêt','#152316','#253720','#788f55','#d8d69a','#f2f0db','#b7c3a0'],
-  ['surprise','Thème aléatoire chaque jour']
+  ['surprise','Aléatoire chaque jour']
 ];
 const VISUAL_THEME_IDS=VISUAL_THEMES.map(theme=>theme[0]);
 let visualTheme='explorateur',visualThemeRevision=0,visualThemeSave=Promise.resolve(),visualThemeMidnightTimer=null;
@@ -817,7 +817,7 @@ function renderAboutGamesByMode(rows){
   });
   const periodLabel=aboutSelectedActivityDate?activityDateLabel(aboutSelectedActivityDate):'30 jours';
   const periodUnavailable=aboutGamesActivityByModeFailed?'Détail temporairement indisponible.':null;
-  const hint=aboutSelectedActivityDate?'Recliquez : 30 jours':'Cliquez sur une date : détail du jour';
+  const hint=aboutSelectedActivityDate?'Recliquez  : 30 jours':'Cliquez sur une date : détail du jour';
   host.innerHTML=`<h3>Parties jouées par mode <span>${hint}</span></h3><table><thead><tr><th scope="col">Mode de jeu</th><th scope="col">${periodLabel}</th><th scope="col">Total</th></tr></thead><tbody>${ABOUT_GAME_MODES.map(([key,label])=>`<tr><th scope="row">${label}</th><td>${globalGamesActivityByModeCache?(periodCounts.get(key)||0).toLocaleString('fr-FR'):'—'}</td><td>${(counts.get(key)||0).toLocaleString('fr-FR')}</td></tr>`).join('')}</tbody></table>${periodUnavailable?`<p class="about-modes-note">${periodUnavailable}</p>`:''}`;
 }
 async function openAboutModal(){
