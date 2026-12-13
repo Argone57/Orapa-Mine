@@ -379,7 +379,8 @@ body.app-loading .app,body.app-loading .account-fab,body.app-loading .about-fab,
 .about-modes{padding:10px 12px}
 .about-modes h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 7px;color:var(--gold-bright);font-size:.72rem}
 .about-modes h3 span{color:var(--text-dim);font:500 .65rem 'Space Grotesk',sans-serif;white-space:nowrap}
-.about-modes table{width:100%;border-collapse:collapse;font-size:.72rem}
+.about-modes table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:.72rem}
+.about-modes th:first-child{width:48%}.about-modes th:nth-child(2),.about-modes th:nth-child(3){width:26%}
 .about-modes th,.about-modes td{padding:5px 2px;text-align:left;border-bottom:1px solid var(--vein)}
 .about-modes thead th{color:var(--text-dim);font-weight:500;font-size:.64rem}
 .about-modes tbody th{color:var(--text);font-weight:500}
@@ -1070,6 +1071,6 @@ html[data-visual-theme] .mix-board,html[data-visual-theme] .readonly-grid-board{
   </div>
 </div>
 
-<script src="boot.js?v=20261213-0005"></script>
+<script src="boot.js?v=20261213-0006"></script>
 </body>
 </html>
