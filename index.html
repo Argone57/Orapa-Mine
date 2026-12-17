@@ -404,6 +404,17 @@ html[data-visual-theme] .home-action,html[data-visual-theme] .home-action.primar
 html[data-visual-theme] .account-fab,html[data-visual-theme] .about-fab{background:var(--panel);color:var(--gold-bright)}
 html[data-visual-theme] .ranking-tabs button.active,html[data-visual-theme] .street-tool-tabs button.active{background:var(--panel-2);color:var(--gold-bright)}
 html[data-visual-theme] .mix-board,html[data-visual-theme] .readonly-grid-board{background:var(--panel-2)}
+/* Les contours des ondes transparentes restent vides, mais doivent contraster
+   avec les fonds clairs, comme les bulles et les cases masquées. */
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]){--transparent-ink:#52616b;--draft-cell-bg:#544a4c}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .label.used.beam-transparent{color:var(--transparent-ink);border-color:var(--transparent-ink);box-shadow:none}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .history-swatch.beam-transparent,html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-history-swatch.transparent{border-color:var(--transparent-ink);box-shadow:none}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-ray-button.used.transparent{stroke:var(--transparent-ink)}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-label-result.transparent,html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-direction-choice-svg.used.transparent rect{fill:var(--panel);stroke:var(--transparent-ink)}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-direction-choice-svg.used.transparent text{fill:var(--transparent-ink);stroke:var(--panel)}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .street-label.clickable{stroke:var(--panel)}
+html:is([data-visual-theme="cerisier"],[data-visual-theme="parchemin"]) .cellhit.draft-empty{background:var(--draft-cell-bg)}
+html[data-visual-theme] .label-bubble{background:var(--panel-2);color:var(--text)}
 </style>
 </head>
 <body class="home-view app-loading">
@@ -1071,6 +1082,6 @@ html[data-visual-theme] .mix-board,html[data-visual-theme] .readonly-grid-board{
   </div>
 </div>
 
-<script src="boot.js?v=20261213-0006"></script>
+<script src="boot.js?v=20261217-0001"></script>
 </body>
 </html>
